@@ -526,6 +526,68 @@ object SettingsScreens {
                 }
             }
             Spacer(Modifier.height(8.dp))
+            val alarmCap = remember(snap) {
+                com.suhood.feature.alarms.AlarmLockScreenHelper.snapshot(context)
+            }
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Text("Lock-screen alarms", style = SuhoodTypography.titleSmall, color = colors.textPrimary)
+                Text(alarmCap.statusMessage, style = SuhoodTypography.bodySmall, color = colors.textMuted)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    if (alarmCap.notificationsGranted) "✓ Notifications" else "Notifications — required",
+                    style = SuhoodTypography.labelMedium,
+                    color = if (alarmCap.notificationsGranted) Color(0xFF6FCF97) else Color(0xFFE0C36A)
+                )
+                Text(
+                    if (alarmCap.exactAlarmGranted) "✓ Exact alarms" else "Exact alarms — required for on-time ring",
+                    style = SuhoodTypography.labelMedium,
+                    color = if (alarmCap.exactAlarmGranted) Color(0xFF6FCF97) else Color(0xFFE0C36A)
+                )
+                Text(
+                    if (alarmCap.fullScreenIntentGranted) "✓ Full-screen intent" else "Full-screen intent — needed to cover lock screen",
+                    style = SuhoodTypography.labelMedium,
+                    color = if (alarmCap.fullScreenIntentGranted) Color(0xFF6FCF97) else Color(0xFFE0C36A)
+                )
+                Spacer(Modifier.height(10.dp))
+                if (!alarmCap.notificationsGranted) {
+                    GlassButton(text = "Open notification settings", onClick = {
+                        com.suhood.feature.alarms.AlarmLockScreenHelper.openNotificationSettings(context)
+                    }, primary = false, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(6.dp))
+                }
+                if (!alarmCap.exactAlarmGranted) {
+                    GlassButton(text = "Allow exact alarms", onClick = {
+                        com.suhood.feature.alarms.AlarmLockScreenHelper.openExactAlarmSettings(context)
+                    }, primary = false, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(6.dp))
+                }
+                if (!alarmCap.fullScreenIntentGranted) {
+                    GlassButton(text = "Allow full-screen alarms", onClick = {
+                        com.suhood.feature.alarms.AlarmLockScreenHelper.openFullScreenIntentSettings(context)
+                    }, primary = false, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(6.dp))
+                }
+                GlassButton(text = "Battery optimization", onClick = {
+                    com.suhood.feature.alarms.AlarmLockScreenHelper.openBatteryOptimizationSettings(context)
+                }, primary = false, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(6.dp))
+                GlassButton(text = "Background autostart (OEM)", onClick = {
+                    com.suhood.feature.alarms.AlarmLockScreenHelper.openOemAutostartSettings(context)
+                }, primary = false, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(6.dp))
+                GlassButton(text = "Show on Lock screen (OEM)", onClick = {
+                    com.suhood.feature.alarms.AlarmLockScreenHelper.openOemLockScreenShowSettings(context)
+                }, primary = false, modifier = Modifier.fillMaxWidth())
+                if (com.suhood.feature.alarms.AlarmLockScreenHelper.isXiaomiFamily()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Xiaomi / MIUI: enable Background autostart, set Show on Lock screen to Always allow, and allow Alarms & reminders for Suhood.",
+                        style = SuhoodTypography.labelSmall,
+                        color = colors.textMuted
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
             snap.items.filter { it.applicability != com.suhood.core.permissions.PermissionApplicability.NOT_APPLICABLE }.forEach { item ->
                 GlassCard(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

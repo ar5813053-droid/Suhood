@@ -105,11 +105,12 @@ class SuhoodApplication : Application() {
                 .build()
             nm.createNotificationChannel(
                 NotificationChannel(CHANNEL_ALARM, "Alarms", NotificationManager.IMPORTANCE_HIGH).apply {
-                    description = "Alarm alerts — uses your selected alarm sound"
+                    description = "Alarm alerts — full-screen on lock screen when allowed"
                     setSound(null, alarmAttrs) // silent channel; ring activity plays chosen track
                     enableVibration(true)
                     vibrationPattern = longArrayOf(0, 500, 200, 500)
                     lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                    setBypassDnd(true)
                 }
             )
             nm.createNotificationChannel(

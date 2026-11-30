@@ -1,6 +1,5 @@
 package com.suhood.feature.alarms
 
-import android.app.KeyguardManager
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.RingtoneManager
@@ -85,16 +84,15 @@ class AlarmRingActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Alarmy-style: show over lock screen without dismissing the secure keyguard.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
-            getSystemService(KeyguardManager::class.java)?.requestDismissKeyguard(this, null)
         } else {
             @Suppress("DEPRECATION")
             window.addFlags(
                 WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
-                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
             )
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -122,7 +120,11 @@ class AlarmRingActivity : ComponentActivity() {
                         )
                         finish()
                     },
-                    onStop = {
+                    onStopAudio = {
+                        stopAll()
+                        NotificationManagerCompat.from(this).cancel(alarmId.hashCode())
+                    },
+                    onFinish = {
                         stopAll()
                         NotificationManagerCompat.from(this).cancel(alarmId.hashCode())
                         finish()
@@ -212,18 +214,25 @@ private fun AlarmRingScreen(
     challenge: String,
     difficulty: Int,
     onSnooze: () -> Unit,
-    onStop: () -> Unit
+    onStopAudio: () -> Unit,
+    onFinish: () -> Unit
 ) {
+    // phases: ringing | challenge | celebration
     var phase by remember {
-        // If a challenge is configured, go straight into it so dismiss requires solving
         mutableStateOf(if (challenge != "NONE") "challenge" else "ringing")
     }
     var clock by remember { mutableStateOf(currentTime()) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(phase) {
+        if (phase == "celebration") return@LaunchedEffect
         while (true) {
             delay(1000)
             clock = currentTime()
         }
+    }
+
+    fun dismissSuccessfully() {
+        onStopAudio()
+        phase = "celebration"
     }
 
     Box(
@@ -233,16 +242,21 @@ private fun AlarmRingScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        if (phase == "challenge") {
+        when (phase) {
+            "celebration" -> {
+                MorningCelebrationScreen(onDone = onFinish)
+            }
+            "challenge" -> {
             DismissChallengeHost(
                 challenge = challenge,
                 difficulty = difficulty,
                 label = label,
                 clock = clock,
                 onSnooze = onSnooze,
-                onSolved = onStop
+                onSolved = { dismissSuccessfully() }
             )
-        } else {
+            }
+            else -> {
             Column(
                 Modifier
                     .align(Alignment.TopCenter)
@@ -297,9 +311,10 @@ private fun AlarmRingScreen(
                 LiquidSlideToStop(
                     onCompleted = {
                         if (challenge != "NONE") phase = "challenge"
-                        else onStop()
+                        else dismissSuccessfully()
                     }
                 )
+            }
             }
         }
     }
