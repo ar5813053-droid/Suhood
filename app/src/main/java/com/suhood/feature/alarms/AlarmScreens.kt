@@ -259,6 +259,7 @@ object AlarmScreens {
         var label by remember { mutableStateOf("") }
         var soundUri by remember { mutableStateOf("") }
         var challenge by remember { mutableStateOf(ChallengeType.NONE) }
+        var challengeDifficulty by remember { mutableIntStateOf(5) } // default 5 taps / tier 1
         var days by remember { mutableStateOf(setOf<Int>()) }
         var vibrate by remember { mutableStateOf(true) }
         var snooze by remember { mutableStateOf(true) }
@@ -276,6 +277,13 @@ object AlarmScreens {
                     soundUri = e.soundUri
                     challenge = runCatching { ChallengeType.valueOf(e.challengeType) }
                         .getOrDefault(ChallengeType.NONE)
+                    challengeDifficulty = e.challengeDifficulty.let { d ->
+                        if (e.challengeType == "TAP") {
+                            if (d in listOf(5, 10, 15, 20, 30)) d else when (d) {
+                                1 -> 5; 2 -> 10; 3 -> 15; 4 -> 20; 5 -> 30; else -> d.coerceIn(3, 50)
+                            }
+                        } else d.coerceIn(1, 5)
+                    }
                     days = e.repeatDaysCsv.split(',').mapNotNull { it.trim().toIntOrNull() }.toSet()
                 }
             }
@@ -316,6 +324,7 @@ object AlarmScreens {
                     repeatDaysCsv = days.sorted().joinToString(","),
                     soundUri = soundUri,
                     challengeType = challenge.name,
+                    challengeDifficulty = challengeDifficulty,
                     isFajrAuto = false
                 )
                 dao.upsertAlarm(entity)
@@ -534,13 +543,19 @@ object AlarmScreens {
                         listOf(
                             ChallengeType.MATH to "Math puzzle",
                             ChallengeType.TAP to "Tap sequence",
+                            ChallengeType.SPEAK_TO_STOP to "Speak to stop",
                             ChallengeType.MEMORY to "Memory"
                         ).forEachIndexed { i, (type, name) ->
-                            val last = i == 2
+                            val last = i == 3
                             Row(
                                 Modifier
                                     .fillMaxWidth()
-                                    .clickable { challenge = type }
+                                    .clickable {
+                                        challenge = type
+                                        if (type == ChallengeType.TAP && challengeDifficulty < 5) {
+                                            challengeDifficulty = 5
+                                        }
+                                    }
                                     .padding(horizontal = 16.dp, vertical = 14.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
@@ -556,6 +571,63 @@ object AlarmScreens {
                                     modifier = Modifier.padding(start = 16.dp)
                                 )
                             }
+                        }
+                        if (challenge == ChallengeType.TAP) {
+                            HorizontalDivider(
+                                color = Color.White.copy(alpha = 0.08f),
+                                modifier = Modifier.padding(start = 16.dp)
+                            )
+                            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                Text(
+                                    "Tap count",
+                                    color = Color.White.copy(alpha = 0.55f),
+                                    fontSize = 13.sp
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    listOf(5, 10, 15, 20, 30).forEach { n ->
+                                        val sel = challengeDifficulty == n
+                                        Box(
+                                            Modifier
+                                                .clip(RoundedCornerShape(20.dp))
+                                                .background(
+                                                    if (sel) accentOrange.copy(alpha = 0.2f)
+                                                    else Color.White.copy(alpha = 0.06f)
+                                                )
+                                                .border(
+                                                    1.dp,
+                                                    if (sel) accentOrange.copy(alpha = 0.7f)
+                                                    else Color.White.copy(alpha = 0.1f),
+                                                    RoundedCornerShape(20.dp)
+                                                )
+                                                .clickable { challengeDifficulty = n }
+                                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                        ) {
+                                            Text(
+                                                "$n",
+                                                color = if (sel) accentOrange else Color.White,
+                                                fontSize = 13.sp,
+                                                fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (challenge == ChallengeType.SPEAK_TO_STOP) {
+                            HorizontalDivider(
+                                color = Color.White.copy(alpha = 0.08f),
+                                modifier = Modifier.padding(start = 16.dp)
+                            )
+                            Text(
+                                "Requires microphone. Say "I am awake" to dismiss.",
+                                color = Color.White.copy(alpha = 0.45f),
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                            )
                         }
                     }
                 }

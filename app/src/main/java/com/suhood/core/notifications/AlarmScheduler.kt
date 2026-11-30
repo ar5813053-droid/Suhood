@@ -19,7 +19,14 @@ object AlarmScheduler {
             return
         }
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val pi = pendingIntent(context, alarm.id, alarm.label, alarm.soundUri, alarm.challengeType)
+        val pi = pendingIntent(
+            context,
+            alarm.id,
+            alarm.label,
+            alarm.soundUri,
+            alarm.challengeType,
+            alarm.challengeDifficulty
+        )
         val triggerAt = nextTriggerMillis(alarm.hour, alarm.minute, alarm.repeatDaysCsv)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -34,7 +41,7 @@ object AlarmScheduler {
 
     fun cancel(context: Context, alarmId: String) {
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        am.cancel(pendingIntent(context, alarmId, "", "", "NONE"))
+        am.cancel(pendingIntent(context, alarmId, "", "", "NONE", 1))
     }
 
     fun scheduleSnooze(
@@ -43,10 +50,18 @@ object AlarmScheduler {
         label: String,
         minutes: Int,
         soundUri: String = "",
-        challengeType: String = "NONE"
+        challengeType: String = "NONE",
+        challengeDifficulty: Int = 1
     ) {
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val pi = pendingIntent(context, "snooze_$alarmId", label, soundUri, challengeType)
+        val pi = pendingIntent(
+            context,
+            "snooze_$alarmId",
+            label,
+            soundUri,
+            challengeType,
+            challengeDifficulty
+        )
         val triggerAt = System.currentTimeMillis() + minutes.coerceAtLeast(1) * 60_000L
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -100,7 +115,8 @@ object AlarmScheduler {
         alarmId: String,
         label: String,
         soundUri: String,
-        challengeType: String
+        challengeType: String,
+        challengeDifficulty: Int
     ): PendingIntent {
         val intent = Intent(context, AlarmReceiver::class.java).apply {
             action = "com.suhood.ALARM_FIRE"
@@ -108,6 +124,7 @@ object AlarmScheduler {
             putExtra(AlarmReceiver.EXTRA_ALARM_ID, alarmId)
             putExtra(AlarmRingActivity.EXTRA_SOUND_URI, soundUri)
             putExtra(AlarmRingActivity.EXTRA_CHALLENGE, challengeType)
+            putExtra(AlarmRingActivity.EXTRA_DIFFICULTY, challengeDifficulty)
         }
         return PendingIntent.getBroadcast(
             context,

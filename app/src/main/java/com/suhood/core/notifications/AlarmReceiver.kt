@@ -20,6 +20,7 @@ class AlarmReceiver : BroadcastReceiver() {
         val alarmId = intent.getStringExtra(EXTRA_ALARM_ID) ?: "alarm"
         val soundUri = intent.getStringExtra(AlarmRingActivity.EXTRA_SOUND_URI).orEmpty()
         val challenge = intent.getStringExtra(AlarmRingActivity.EXTRA_CHALLENGE) ?: "NONE"
+        val difficulty = intent.getIntExtra(AlarmRingActivity.EXTRA_DIFFICULTY, 1)
 
         val ringIntent = Intent(context, AlarmRingActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -31,6 +32,7 @@ class AlarmReceiver : BroadcastReceiver() {
             putExtra(EXTRA_ALARM_ID, alarmId)
             putExtra(AlarmRingActivity.EXTRA_SOUND_URI, soundUri)
             putExtra(AlarmRingActivity.EXTRA_CHALLENGE, challenge)
+            putExtra(AlarmRingActivity.EXTRA_DIFFICULTY, difficulty)
         }
         val fullScreen = PendingIntent.getActivity(
             context,

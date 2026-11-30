@@ -103,6 +103,7 @@ class AlarmRingActivity : ComponentActivity() {
         val alarmId = intent.getStringExtra(AlarmReceiver.EXTRA_ALARM_ID) ?: "alarm"
         val soundUri = intent.getStringExtra(EXTRA_SOUND_URI)
         val challenge = intent.getStringExtra(EXTRA_CHALLENGE) ?: "NONE"
+        val difficulty = intent.getIntExtra(EXTRA_DIFFICULTY, 1)
 
         startSound(soundUri)
         startVibrate()
@@ -112,11 +113,12 @@ class AlarmRingActivity : ComponentActivity() {
                 AlarmRingScreen(
                     label = label,
                     challenge = challenge,
+                    difficulty = difficulty,
                     onSnooze = {
                         stopAll()
                         NotificationManagerCompat.from(this).cancel(alarmId.hashCode())
                         AlarmScheduler.scheduleSnooze(
-                            this, alarmId, label, 5, soundUri.orEmpty(), challenge
+                            this, alarmId, label, 5, soundUri.orEmpty(), challenge, difficulty
                         )
                         finish()
                     },
@@ -200,6 +202,7 @@ class AlarmRingActivity : ComponentActivity() {
     companion object {
         const val EXTRA_SOUND_URI = "sound_uri"
         const val EXTRA_CHALLENGE = "challenge"
+        const val EXTRA_DIFFICULTY = "challenge_difficulty"
     }
 }
 
@@ -207,10 +210,14 @@ class AlarmRingActivity : ComponentActivity() {
 private fun AlarmRingScreen(
     label: String,
     challenge: String,
+    difficulty: Int,
     onSnooze: () -> Unit,
     onStop: () -> Unit
 ) {
-    var phase by remember { mutableStateOf("ringing") }
+    var phase by remember {
+        // If a challenge is configured, go straight into it so dismiss requires solving
+        mutableStateOf(if (challenge != "NONE") "challenge" else "ringing")
+    }
     var clock by remember { mutableStateOf(currentTime()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -225,10 +232,16 @@ private fun AlarmRingScreen(
             .background(Color.Black)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 24.dp)
     ) {
         if (phase == "challenge") {
-            DismissChallenge(challenge = challenge, onSolved = onStop)
+            DismissChallengeHost(
+                challenge = challenge,
+                difficulty = difficulty,
+                label = label,
+                clock = clock,
+                onSnooze = onSnooze,
+                onSolved = onStop
+            )
         } else {
             Column(
                 Modifier
@@ -370,58 +383,6 @@ private fun LiquidSlideToStop(onCompleted: () -> Unit) {
                     .clip(RoundedCornerShape(3.dp))
                     .background(Color(0xFF3A3A3C))
             )
-        }
-    }
-}
-
-@Composable
-private fun DismissChallenge(challenge: String, onSolved: () -> Unit) {
-    val a = remember { Random().nextInt(10) + 2 }
-    val b = remember { Random().nextInt(10) + 2 }
-    var input by remember { mutableStateOf("") }
-    var taps by remember { mutableIntStateOf(0) }
-    var error by remember { mutableStateOf<String?>(null) }
-
-    Column(
-        Modifier.fillMaxSize().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Text("Dismiss challenge", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(20.dp))
-        when (challenge) {
-            "MATH" -> {
-                Text("$a + $b = ?", color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Light)
-                Spacer(Modifier.height(16.dp))
-                TextField(
-                    value = input,
-                    onValueChange = { input = it.filter { ch -> ch.isDigit() }.take(3) },
-                    singleLine = true,
-                    colors = TextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedContainerColor = Color(0xFF2C2C2E),
-                        unfocusedContainerColor = Color(0xFF2C2C2E)
-                    )
-                )
-                Spacer(Modifier.height(12.dp))
-                TextButton(onClick = {
-                    if (input.toIntOrNull() == a + b) onSolved() else error = "Try again"
-                }) { Text("Confirm", color = Color(0xFFFF9F0A)) }
-            }
-            "TAP" -> {
-                Text("Tap 5 times", color = Color.White, fontSize = 20.sp)
-                Spacer(Modifier.height(12.dp))
-                TextButton(onClick = {
-                    taps++
-                    if (taps >= 5) onSolved()
-                }) { Text("Tap ($taps/5)", color = Color(0xFFFF9F0A), fontSize = 18.sp) }
-            }
-            else -> TextButton(onClick = onSolved) { Text("Stop alarm", color = Color(0xFFFF9F0A)) }
-        }
-        error?.let {
-            Spacer(Modifier.height(8.dp))
-            Text(it, color = Color(0xFFFF453A))
         }
     }
 }

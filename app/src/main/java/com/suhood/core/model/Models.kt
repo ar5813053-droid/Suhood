@@ -63,7 +63,14 @@ data class AlarmConfig(
     val isFajrAuto: Boolean = false
 )
 
-enum class ChallengeType { NONE, MATH, MEMORY, TAP }
+enum class ChallengeType {
+    NONE,
+    MATH,
+    MEMORY,
+    TAP,
+    /** User must speak the phrase "I am awake" via SpeechRecognizer. */
+    SPEAK_TO_STOP
+}
 
 // ── Quran (placeholder-aware) ───────────────────────────────────────────────
 data class SurahInfo(
