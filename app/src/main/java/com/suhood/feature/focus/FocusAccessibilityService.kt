@@ -151,6 +151,10 @@ class FocusAccessibilityService : AccessibilityService() {
         if (FocusChallengeOverlay.isShowing()) return
         val remaining = challenge.challengesRemaining()
         FocusChallengeOverlay.show(this, pkg, remaining)
+        // If TYPE_ACCESSIBILITY_OVERLAY failed, try Display-over-apps
+        if (!FocusChallengeOverlay.isShowing() && AppBlockHelper.canDrawOverlays(this)) {
+            FocusChallengeOverlay.showFromContext(this, pkg, remaining)
+        }
         // Also try activity as backup
         if (challenge.canOfferChallenge()) {
             runCatching {
@@ -191,13 +195,28 @@ class FocusAccessibilityService : AccessibilityService() {
         lastPkg = pkg
         lastActionMs = now
         FocusChallengeOverlay.hide(this)
-        // 1) Full-screen accessibility overlay ON TOP of the blocked app (no notification tap)
+        // 1) Full-screen accessibility overlay ON TOP of the blocked app
         SalahLockOverlay.show(this)
-        // 2) Send user to Home so they leave the blocked app (overlay may dismiss on some OEMs)
+        // 1b) If a11y overlay did not attach, use Display-over-apps immediately
+        handler.postDelayed({
+            if (!SalahLockOverlay.isShowing() && AppBlockHelper.canDrawOverlays(this)) {
+                SalahLockOverlay.showFromContext(this)
+            }
+        }, 80L)
+        // 2) Send user to Home so they leave the blocked app
         handler.postDelayed({
             runCatching { performGlobalAction(GLOBAL_ACTION_HOME) }
         }, 120L)
-        // 3) Backup: full-screen SalahLockActivity with remaining countdown
+        // 3) Re-assert overlay after HOME (OEMs often drop the previous window)
+        handler.postDelayed({
+            if (!SalahLockOverlay.isShowing()) {
+                SalahLockOverlay.show(this)
+                if (!SalahLockOverlay.isShowing() && AppBlockHelper.canDrawOverlays(this)) {
+                    SalahLockOverlay.showFromContext(this)
+                }
+            }
+        }, 220L)
+        // 4) Backup activity with remaining countdown (not a notification)
         handler.postDelayed({
             runCatching {
                 startActivity(
@@ -256,14 +275,23 @@ class FocusAccessibilityService : AccessibilityService() {
             val now = System.currentTimeMillis()
             val snap = SalahLockStore.get(context).reconcileNow(now)
             if (!SalahLockLogic.isActive(snap, now)) return
-            // Always start monitor FGS for live countdown notification
+            // Always start monitor FGS for live countdown + Usage-based detection
             SalahLockMonitorService.start(context.applicationContext)
-            if (svc == null) return
+            if (svc == null) {
+                // Service listed in Settings but process not connected — use SYSTEM_ALERT overlay
+                if (AppBlockHelper.canDrawOverlays(context.applicationContext)) {
+                    SalahLockOverlay.showFromContext(context.applicationContext)
+                }
+                return
+            }
             svc.handler.removeCallbacks(svc.pollWhileLocked)
             svc.handler.post(svc.pollWhileLocked)
             val fg = svc.rootInActiveWindow?.packageName?.toString()
             if (fg != null && SalahLockLogic.shouldBlockPackage(snap, now, fg, context.packageName)) {
                 svc.enforceLock(fg, prayer.ifBlank { snap.prayerName })
+            } else if (!SalahLockOverlay.isShowing() && AppBlockHelper.canDrawOverlays(context.applicationContext)) {
+                // Keep block UI visible even if FG package could not be resolved yet
+                SalahLockOverlay.show(svc)
             }
         }
     }

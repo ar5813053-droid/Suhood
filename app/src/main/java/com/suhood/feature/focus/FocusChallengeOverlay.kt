@@ -10,6 +10,9 @@ import android.os.Looper
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.provider.Settings
+import android.content.Intent
+import android.os.Build
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -24,17 +27,44 @@ import kotlin.random.Random
  */
 object FocusChallengeOverlay {
     @Volatile private var root: View? = null
+    @Volatile private var attachedWm: WindowManager? = null
     private val handler = Handler(Looper.getMainLooper())
 
-    fun isShowing(): Boolean = root != null
+    /**
+     * True only while the overlay view is attached. Detached roots must not
+     * block re-show (OEM can drop overlays after HOME / app switch).
+     */
+    fun isShowing(): Boolean {
+        val v = root ?: return false
+        return try {
+            v.isAttachedToWindow
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun clearIfDetached() {
+        val v = root ?: return
+        val attached = try {
+            v.isAttachedToWindow
+        } catch (_: Exception) {
+            false
+        }
+        if (!attached) {
+            root = null
+            attachedWm = null
+        }
+    }
 
     fun hide(service: AccessibilityService) {
         handler.post {
-            val v = root ?: return@post
-            runCatching {
-                service.getSystemService(WindowManager::class.java).removeView(v)
+            val v = root
+            val wm = attachedWm ?: service.getSystemService(WindowManager::class.java)
+            if (v != null && wm != null) {
+                runCatching { wm.removeView(v) }
             }
             root = null
+            attachedWm = null
         }
     }
 
@@ -44,7 +74,8 @@ object FocusChallengeOverlay {
         remainingChallenges: Int
     ) {
         handler.post {
-            if (root != null) return@post
+            clearIfDetached()
+            if (isShowing()) return@post
             val ctx = service
             val density = ctx.resources.displayMetrics.density
             fun dp(v: Int): Int = (v * density).toInt()
@@ -124,10 +155,125 @@ object FocusChallengeOverlay {
                     WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
                 PixelFormat.TRANSLUCENT
             )
-            runCatching {
-                service.getSystemService(WindowManager::class.java).addView(container, params)
+            val wm = service.getSystemService(WindowManager::class.java) ?: return@post
+            val added = runCatching {
+                wm.addView(container, params)
+                true
+            }.getOrDefault(false)
+            if (added) {
                 root = container
+                attachedWm = wm
             }
+        }
+    }
+
+
+    /**
+     * Display-over-apps fallback when AccessibilityService is not connected.
+     * Same UI as [show], but TYPE_APPLICATION_OVERLAY.
+     */
+    fun showFromContext(context: android.content.Context, packageName: String, remainingChallenges: Int) {
+        handler.post {
+            val app = context.applicationContext
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(app)) {
+                return@post
+            }
+            clearIfDetached()
+            if (isShowing()) return@post
+            val density = app.resources.displayMetrics.density
+            fun dp(v: Int): Int = (v * density).toInt()
+
+            val container = android.widget.FrameLayout(app).apply {
+                setBackgroundColor(android.graphics.Color.parseColor("#F008090B"))
+                isClickable = true
+                isFocusable = true
+            }
+            val scroll = android.widget.ScrollView(app)
+            val col = android.widget.LinearLayout(app).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                gravity = android.view.Gravity.CENTER_HORIZONTAL
+                setPadding(dp(24), dp(48), dp(24), dp(32))
+            }
+            col.addView(android.widget.TextView(app).apply {
+                text = "Suhood"
+                setTextColor(android.graphics.Color.parseColor("#C7CBD1"))
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
+                gravity = android.view.Gravity.CENTER
+            })
+            col.addView(android.widget.TextView(app).apply {
+                text = "Pause before you scroll"
+                setTextColor(android.graphics.Color.WHITE)
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 26f)
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                gravity = android.view.Gravity.CENTER
+            }, lp(dp(12)))
+            col.addView(android.widget.TextView(app).apply {
+                text = if (remainingChallenges > 0)
+                    "Complete a short Islamic pause · $remainingChallenges of 3 left today"
+                else
+                    "You've used all 3 mindful pauses today"
+                setTextColor(android.graphics.Color.parseColor("#9AA3AE"))
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
+                gravity = android.view.Gravity.CENTER
+            }, lp(dp(8)))
+            col.addView(card(app, density) {
+                it.addView(tv(app, "This app is limited right now.", 15, "#B8BEC6"))
+                it.addView(btn(app, density, "Return home") {
+                    hideFromContext(app)
+                    runCatching {
+                        app.startActivity(
+                            Intent(Intent.ACTION_MAIN)
+                                .addCategory(Intent.CATEGORY_HOME)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                }, lp(dp(16)))
+            }, lp(dp(24)))
+            scroll.addView(col)
+            container.addView(
+                scroll,
+                android.widget.FrameLayout.LayoutParams(
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+            val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            } else {
+                @Suppress("DEPRECATION")
+                WindowManager.LayoutParams.TYPE_PHONE
+            }
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                type,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+                android.graphics.PixelFormat.TRANSLUCENT
+            )
+            val wm = app.getSystemService(WindowManager::class.java) ?: return@post
+            val added = runCatching {
+                wm.addView(container, params)
+                true
+            }.getOrDefault(false)
+            if (added) {
+                root = container
+                attachedWm = wm
+            }
+        }
+    }
+
+    fun hideFromContext(context: android.content.Context) {
+        handler.post {
+            val v = root
+            val wm = attachedWm
+                ?: context.applicationContext.getSystemService(WindowManager::class.java)
+            if (v != null && wm != null) {
+                runCatching { wm.removeView(v) }
+            }
+            root = null
+            attachedWm = null
         }
     }
 

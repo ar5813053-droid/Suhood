@@ -534,7 +534,7 @@ object SettingsScreens {
                             Text(item.reason, style = SuhoodTypography.bodySmall, color = colors.textMuted)
                             Text("Feature: " + item.feature, style = SuhoodTypography.labelSmall, color = colors.textMuted)
                             Text(
-                                if (item.granted) "Enabled" else "Not enabled",
+                                if (item.granted) "✓ Enabled" else "Not enabled",
                                 style = SuhoodTypography.labelMedium,
                                 color = if (item.granted) Color(0xFF6FCF97) else Color(0xFFE0C36A)
                             )
@@ -628,11 +628,6 @@ object SettingsScreens {
                 GlassButton(text = "Open", onClick = {
                     com.suhood.feature.focus.AppBlockHelper.openAccessibilitySettings(context)
                 }, primary = false, modifier = Modifier.fillMaxWidth())
-            }
-            Spacer(Modifier.height(8.dp))
-            GlassCard(Modifier.fillMaxWidth()) {
-                Text("Music and audio", style = SuhoodTypography.titleSmall, color = colors.textPrimary)
-                Text("Play nasheeds from your library", style = SuhoodTypography.bodySmall, color = colors.textMuted)
             }
             Spacer(Modifier.height(8.dp))
             GlassCard(Modifier.fillMaxWidth()) {

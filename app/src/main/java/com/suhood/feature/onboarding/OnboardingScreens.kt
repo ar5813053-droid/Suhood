@@ -60,6 +60,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -1118,29 +1119,53 @@ private fun PlanStep(store: OnboardingProfileStore, onContinue: () -> Unit) {
 @Composable
 private fun PermissionsStep(onContinue: () -> Unit) {
     val context = LocalContext.current
-    var notifOk by remember {
-        mutableStateOf(
-            Build.VERSION.SDK_INT < 33 ||
-                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-                PackageManager.PERMISSION_GRANTED
-        )
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+
+    fun refresh(): Quadruple {
+        val notif = Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        val usage = hasUsageAccess(context)
+        val a11y = FocusAccessibilityService.isEnabled(context)
+        val overlay = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
+        val mic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        return Quadruple(notif, usage, a11y, overlay, mic)
     }
-    var usageOk by remember { mutableStateOf(hasUsageAccess(context)) }
-    var a11yOk by remember { mutableStateOf(FocusAccessibilityService.isEnabled(context)) }
-    var overlayOk by remember {
-        mutableStateOf(
-            Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
-        )
+
+    var notifOk by remember { mutableStateOf(false) }
+    var usageOk by remember { mutableStateOf(false) }
+    var a11yOk by remember { mutableStateOf(false) }
+    var overlayOk by remember { mutableStateOf(false) }
+    var micOk by remember { mutableStateOf(false) }
+
+    fun applyRefresh() {
+        val r = refresh()
+        notifOk = r.notif
+        usageOk = r.usage
+        a11yOk = r.a11y
+        overlayOk = r.overlay
+        micOk = r.mic
     }
 
     val notifLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { notifOk = it }
+    ) { granted -> notifOk = granted; applyRefresh() }
 
-    // Refresh when returning
-    LaunchedEffect(Unit) {
-        usageOk = hasUsageAccess(context)
-        a11yOk = FocusAccessibilityService.isEnabled(context)
+    val micLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted -> micOk = granted; applyRefresh() }
+
+    // Initial + every time user returns from system settings
+    DisposableEffect(lifecycleOwner) {
+        applyRefresh()
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                applyRefresh()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
     StepChrome(
@@ -1157,7 +1182,9 @@ private fun PermissionsStep(onContinue: () -> Unit) {
                 action = {
                     if (Build.VERSION.SDK_INT >= 33) {
                         notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    } else notifOk = true
+                    } else {
+                        notifOk = true
+                    }
                 }
             )
             PermCard(
@@ -1165,7 +1192,9 @@ private fun PermissionsStep(onContinue: () -> Unit) {
                 body = "Detect which app is open during Salah lock",
                 granted = usageOk,
                 action = {
-                    context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    context.startActivity(
+                        Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
                 }
             )
             PermCard(
@@ -1176,19 +1205,27 @@ private fun PermissionsStep(onContinue: () -> Unit) {
             )
             PermCard(
                 title = "Display over other apps",
-                body = "Backup for mini-games and lock UI if Accessibility is delayed",
+                body = "Backup lock UI if Accessibility is delayed on your device",
                 granted = overlayOk,
                 action = {
-                    runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                         context.startActivity(
                             Intent(
                                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                                 android.net.Uri.parse("package:${context.packageName}")
                             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         )
+                    } else {
+                        overlayOk = true
                     }
-                    overlayOk = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
-                        Settings.canDrawOverlays(context)
+                }
+            )
+            PermCard(
+                title = "Microphone",
+                body = "Needed for voice-related features in Suhood",
+                granted = micOk,
+                action = {
+                    micLauncher.launch(Manifest.permission.RECORD_AUDIO)
                 }
             )
             Text(
@@ -1200,33 +1237,57 @@ private fun PermissionsStep(onContinue: () -> Unit) {
     }
 }
 
+
 @Composable
-private fun PermCard(title: String, body: String, granted: Boolean, action: () -> Unit) {
+private fun PermCard(
+    title: String,
+    body: String,
+    granted: Boolean,
+    action: () -> Unit
+) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(R2))
-            .background(Glass1)
-            .border(1.dp, B1, RoundedCornerShape(R2))
-            .padding(15.dp),
+            .clip(RoundedCornerShape(16.dp))
+            .background(Surface)
+            .border(1.dp, if (granted) Color(0xFF9FE8C8).copy(alpha = 0.35f) else Border, RoundedCornerShape(16.dp))
+            .clickable(enabled = !granted, onClick = action)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, color = T1, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             Text(body, color = T3, fontSize = 12.sp)
         }
-        Text(
-            if (granted) "On" else "Enable",
-            color = if (granted) Color(0xFF9FE8C8) else Moon,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 13.sp,
-            modifier = Modifier
-                .clip(RoundedCornerShape(20.dp))
-                .clickable(enabled = !granted, onClick = action)
-                .padding(horizontal = 12.dp, vertical = 8.dp)
-        )
+        if (granted) {
+            Text(
+                "✓ Enabled",
+                color = Color(0xFF9FE8C8),
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp
+            )
+        } else {
+            Text(
+                "Enable",
+                color = Moon,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(20.dp))
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
+            )
+        }
     }
 }
+
+/** Local helper for permission refresh tuple. */
+private data class Quadruple(
+    val notif: Boolean,
+    val usage: Boolean,
+    val a11y: Boolean,
+    val overlay: Boolean,
+    val mic: Boolean
+)
 
 @Composable
 private fun PreviewStep(store: OnboardingProfileStore, onContinue: () -> Unit) {

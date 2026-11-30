@@ -104,6 +104,8 @@ object SalahLockEnforcer {
 
     /**
      * Call when a blocked package is in the foreground during an active lock.
+     * Overlay is the primary block UI. Notification is last-resort only
+     * (inside [launchLockActivity] onFailure).
      */
     fun enforce(context: Context, blockedPkg: String, prayerName: String) {
         val app = context.applicationContext
@@ -112,30 +114,38 @@ object SalahLockEnforcer {
         if (!SalahLockLogic.isActive(snap, now)) return
         if (!matchesBlocked(blockedPkg, snap.blockedPackages, app.packageName)) return
 
-        // Rate-limit same package slightly; always allow after 700ms
-        if (blockedPkg == lastPkg && now - lastEnforceMs < 700L) return
+        // Rate-limit only while the real overlay is actually on screen.
+        if (blockedPkg == lastPkg && now - lastEnforceMs < 450L && SalahLockOverlay.isShowing()) return
         lastPkg = blockedPkg
         lastEnforceMs = now
 
         val prayer = prayerName.ifBlank { snap.prayerName }
 
-        // Path A — lock activity (works best when called from FGS)
-        main.post { launchLockActivity(app, blockedPkg, prayer) }
-
-        // Path B — Accessibility overlay (same TYPE_ACCESSIBILITY_OVERLAY stack as 3-scroll)
+        // Path A — Accessibility-connected overlay (TYPE_ACCESSIBILITY_OVERLAY)
         main.post {
             runCatching {
                 FocusAccessibilityService.onSalahLockActivated(app, prayer)
             }
         }
 
-        // Path C — Display-over-apps overlay when Accessibility is unavailable
-        // Detection still comes from Usage Access via AppBlockHelper / monitor service.
+        // Path B — Display-over-apps if overlay not attached yet.
+        // isEnabled() can be true while the service process is dead.
         main.post {
-            if (!FocusAccessibilityService.isEnabled(app) && AppBlockHelper.canDrawOverlays(app)) {
+            if (!SalahLockOverlay.isShowing() && AppBlockHelper.canDrawOverlays(app)) {
                 SalahLockOverlay.showFromContext(app)
             }
         }
+
+        // Path C — lock activity (best when called from a foreground service)
+        main.post { launchLockActivity(app, blockedPkg, prayer) }
+
+        // Path D — retry APPLICATION_OVERLAY shortly after; handles race where
+        // Path A/B ran before the previous detached window was cleared.
+        main.postDelayed({
+            if (!SalahLockOverlay.isShowing() && AppBlockHelper.canDrawOverlays(app)) {
+                SalahLockOverlay.showFromContext(app)
+            }
+        }, 350L)
     }
 
     /** On Salah start: arm monitor and kick out if already inside a blocked app. */

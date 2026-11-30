@@ -40,7 +40,36 @@ object SalahLockOverlay {
     private var ticker: Runnable? = null
     private var timerView: TextView? = null
 
-    fun isShowing(): Boolean = root != null
+    /**
+     * True only when the overlay view is still attached to a window.
+     * OEMs often detach overlays after HOME / app switch while our reference stays non-null;
+     * treating a detached view as "showing" was the root cause of notification-only blocking.
+     */
+    fun isShowing(): Boolean {
+        val v = root ?: return false
+        return try {
+            v.isAttachedToWindow
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** Drop stale root if the system already removed the window. */
+    private fun clearIfDetached() {
+        val v = root ?: return
+        val attached = try {
+            v.isAttachedToWindow
+        } catch (_: Exception) {
+            false
+        }
+        if (!attached) {
+            ticker?.let { handler.removeCallbacks(it) }
+            ticker = null
+            root = null
+            attachedWm = null
+            timerView = null
+        }
+    }
 
     /** Preferred path — Accessibility overlay (mirrors FocusChallengeOverlay). */
     fun show(service: AccessibilityService) {
@@ -51,7 +80,8 @@ object SalahLockOverlay {
                 hideInternal()
                 return@post
             }
-            if (root != null) {
+            clearIfDetached()
+            if (isShowing()) {
                 updateTimer(store)
                 return@post
             }
@@ -83,7 +113,8 @@ object SalahLockOverlay {
                 hideInternal()
                 return@post
             }
-            if (root != null) {
+            clearIfDetached()
+            if (isShowing()) {
                 updateTimer(store)
                 return@post
             }
@@ -273,10 +304,20 @@ object SalahLockOverlay {
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                 WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
             PixelFormat.TRANSLUCENT
-        )
-        val wm = context.getSystemService(WindowManager::class.java)
-        runCatching {
+        ).apply {
+            // Full-screen blocking surface; consume all touches.
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        val wm = context.getSystemService(WindowManager::class.java) ?: return
+        val added = runCatching {
             wm.addView(container, params)
+            true
+        }.getOrDefault(false)
+        if (added) {
             root = container
             attachedWm = wm
             startTicker(context)
