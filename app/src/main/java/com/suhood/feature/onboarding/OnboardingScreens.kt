@@ -1249,8 +1249,8 @@ private fun PermCard(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(Surface)
-            .border(1.dp, if (granted) Color(0xFF9FE8C8).copy(alpha = 0.35f) else Border, RoundedCornerShape(16.dp))
+            .background(Glass1)
+            .border(1.dp, if (granted) Color(0xFF9FE8C8).copy(alpha = 0.35f) else B1, RoundedCornerShape(16.dp))
             .clickable(enabled = !granted, onClick = action)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
