@@ -23,6 +23,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -623,7 +624,7 @@ object AlarmScreens {
                                 modifier = Modifier.padding(start = 16.dp)
                             )
                             Text(
-                                "Requires microphone. Say "I am awake" to dismiss.",
+                                "Requires microphone. Say \"I am awake\" to dismiss.",
                                 color = Color.White.copy(alpha = 0.45f),
                                 fontSize = 12.sp,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
