@@ -37,8 +37,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -107,9 +109,69 @@ object AlarmScreens {
             compareBy({ it.hour }, { it.minute })
         )
 
-        Box(Modifier.fillMaxSize().statusBarsPadding()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color(0xFF050505))
+                .statusBarsPadding()
+        ) {
             Column(Modifier.fillMaxSize()) {
-                ScreenHeader(title = "Alarm", onBack = onBack)
+                // Minimal top bar: back + title + compact Permissions
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF1A1A1C))
+                            .border(1.dp, Color(0x22FFFFFF), CircleShape)
+                            .clickable(onClick = onBack),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = Color(0xFFE8E8EC),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        "Alarm",
+                        color = Color(0xFFF5F5F7),
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    // Compact Permissions control near header
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Color(0xFF1A1A1C))
+                            .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(20.dp))
+                            .clickable(onClick = onPermissions)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Filled.Security,
+                            contentDescription = null,
+                            tint = Color(0xFFC8C8D0),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "Permissions",
+                            color = Color(0xFFC8C8D0),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
                 LazyColumn(
                     contentPadding = PaddingValues(
                         horizontal = SuhoodSpacing.screenHorizontal,
@@ -130,13 +192,25 @@ object AlarmScreens {
                                 style = SuhoodTypography.bodySmall,
                                 color = colors.textMuted
                             )
-                            Spacer(Modifier.height(10.dp))
-                            GlassButton(
-                                text = "Alarm permissions",
-                                onClick = onPermissions,
-                                primary = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            Spacer(Modifier.height(12.dp))
+                            // Monochrome glass CTA (no purple)
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(24.dp))
+                                    .background(Color(0xFF2A2A30))
+                                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(24.dp))
+                                    .clickable(onClick = onPermissions),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "Alarm permissions",
+                                    color = Color(0xFFE8E8EC),
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
                     item {
@@ -259,11 +333,11 @@ object AlarmScreens {
                     .padding(24.dp)
                     .size(56.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF2563EB))
+                    .background(Color(0xFFE8E8EC))
                     .clickable(onClick = onCreate),
                 contentAlignment = Alignment.Center
             ) {
-                Text("+", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Light)
+                Text("+", color = Color(0xFF0A0A0A), fontSize = 28.sp, fontWeight = FontWeight.Light)
             }
         }
     }
