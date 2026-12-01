@@ -33,6 +33,7 @@ import com.suhood.core.designsystem.components.AppBackground
 import com.suhood.core.designsystem.components.SolidDarkBackground
 import com.suhood.core.designsystem.theme.SuhoodSpacing
 import com.suhood.feature.alarms.AlarmScreens
+import com.suhood.feature.alarms.AlarmPermissionsScreen
 import com.suhood.feature.focus.FocusScreens
 import com.suhood.feature.home.HomeScreen
 import com.suhood.feature.qibla.QiblaScreens
@@ -228,6 +229,7 @@ fun SuhoodNavGraph(
             // Alarms
             composable(Routes.ALARMS) {
                 AlarmScreens.Dashboard(
+                    onPermissions = { navController.navigate(Routes.ALARM_PERMISSIONS) },
                     onBack = { navController.popBackStack() },
                     onCreate = { navController.navigate(Routes.ALARM_CREATE) },
                     onEdit = { id -> navController.navigate("alarms/edit/$id") },
@@ -273,6 +275,10 @@ fun SuhoodNavGraph(
             }
             composable(Routes.ALARM_DISMISSED) {
                 AlarmScreens.Dismissed(onDone = { navController.popBackStack(Routes.ALARMS, false) })
+            }
+
+            composable(Routes.ALARM_PERMISSIONS) {
+                AlarmPermissionsScreen(onBack = { navController.popBackStack() })
             }
 
             composable(Routes.QIBLA) {

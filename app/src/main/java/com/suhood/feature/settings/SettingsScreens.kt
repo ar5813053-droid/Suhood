@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
@@ -92,6 +93,7 @@ object SettingsScreens {
             Row("Accessibility", Routes.SETTINGS_ACCESSIBILITY, Icons.Filled.Accessibility),
             Row("Privacy", Routes.SETTINGS_PRIVACY, Icons.Filled.PrivacyTip),
             Row("Permissions", Routes.SETTINGS_PERMISSIONS, Icons.Filled.Security),
+            Row("Alarm permissions", Routes.ALARM_PERMISSIONS, Icons.Filled.Alarm),
             Row("Tip the developer", Routes.SETTINGS_TIP, Icons.Filled.VolunteerActivism),
             Row("Terms & Conditions", Routes.SETTINGS_TERMS, Icons.Filled.Info),
             Row("Support", "settings/support", Icons.Filled.Info),

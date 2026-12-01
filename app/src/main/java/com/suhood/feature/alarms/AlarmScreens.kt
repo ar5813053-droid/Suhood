@@ -90,7 +90,8 @@ object AlarmScreens {
         onBack: () -> Unit,
         onCreate: () -> Unit,
         onEdit: (String) -> Unit,
-        onSimulateRing: (String) -> Unit
+        onSimulateRing: (String) -> Unit,
+        onPermissions: () -> Unit = {}
     ) {
         val context = LocalContext.current
         val app = context.applicationContext as SuhoodApplication
@@ -117,6 +118,27 @@ object AlarmScreens {
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.weight(1f)
                 ) {
+                    item {
+                        GlassCard(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                "Lock-screen & Xiaomi permissions",
+                                style = SuhoodTypography.titleSmall,
+                                color = colors.textPrimary
+                            )
+                            Text(
+                                "Allow notifications, exact alarms, Show on Lock screen, and Autostart so alarms open without unlocking.",
+                                style = SuhoodTypography.bodySmall,
+                                color = colors.textMuted
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            GlassButton(
+                                text = "Alarm permissions",
+                                onClick = onPermissions,
+                                primary = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
                     item {
                         GlassCard(modifier = Modifier.fillMaxWidth()) {
                             Text(

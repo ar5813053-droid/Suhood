@@ -1,6 +1,7 @@
 package com.suhood.core.notifications
 
 import android.Manifest
+import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -76,7 +77,18 @@ class AlarmReceiver : BroadcastReceiver() {
             wl.acquire(15_000L)
         }
         // Direct activity start when allowed; FSI notification is the compliant fallback
-        runCatching { context.startActivity(ringIntent) }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 34) {
+                val opts = ActivityOptions.makeBasic()
+                @Suppress("MissingPermission")
+                opts.setPendingIntentBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                )
+                context.startActivity(ringIntent, opts.toBundle())
+            } else {
+                context.startActivity(ringIntent)
+            }
+        }
     }
 
     companion object {

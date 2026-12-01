@@ -71,6 +71,7 @@ object Routes {
     const val ALARM_QUIZ = "alarms/quiz/{alarmId}"
     const val ALARM_DHIKR = "alarms/dhikr/{alarmId}"
     const val ALARM_DISMISSED = "alarms/dismissed"
+    const val ALARM_PERMISSIONS = "alarms/permissions"
 
     // Quran
     const val QURAN_PARAH_LIST = "quran/parahs"
