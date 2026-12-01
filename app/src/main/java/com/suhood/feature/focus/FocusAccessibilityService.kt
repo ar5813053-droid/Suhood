@@ -44,7 +44,7 @@ class FocusAccessibilityService : AccessibilityService() {
                         (it.startsWith("com.instagram") && fg.startsWith("com.instagram"))
                 }
             )
-            if (isBlocked && !FocusChallengeOverlay.isShowing()) {
+            if (isBlocked && !FocusChallengeOverlay.isShowing() && !FocusChallengeOverlay.isSuppressed()) {
                 FocusChallengeOverlay.show(this@FocusAccessibilityService, fg, challenge.challengesRemaining())
             }
             handler.postDelayed(this, 800L)
@@ -148,11 +148,14 @@ class FocusAccessibilityService : AccessibilityService() {
         handler.post(pollWhileFocusGate)
 
         // Prayer-Pause style: overlay on top of the blocked app (reliable)
-        if (FocusChallengeOverlay.isShowing()) return
+        if (FocusChallengeOverlay.isShowing() || FocusChallengeOverlay.isSuppressed()) return
         val remaining = challenge.challengesRemaining()
         FocusChallengeOverlay.show(this, pkg, remaining)
         // If TYPE_ACCESSIBILITY_OVERLAY failed, try Display-over-apps
-        if (!FocusChallengeOverlay.isShowing() && AppBlockHelper.canDrawOverlays(this)) {
+        if (!FocusChallengeOverlay.isShowing()
+            && !FocusChallengeOverlay.isSuppressed()
+            && AppBlockHelper.canDrawOverlays(this)
+        ) {
             FocusChallengeOverlay.showFromContext(this, pkg, remaining)
         }
         // Also try activity as backup

@@ -39,6 +39,8 @@ object SalahLockOverlay {
     private val handler = Handler(Looper.getMainLooper())
     private var ticker: Runnable? = null
     private var timerView: TextView? = null
+    /** After user taps Exit, suppress re-show briefly so HOME can complete. */
+    @Volatile private var suppressUntilMs: Long = 0L
 
     /**
      * True only when the overlay view is still attached to a window.
@@ -53,6 +55,9 @@ object SalahLockOverlay {
             false
         }
     }
+
+    /** True when a user-initiated dismiss is still in the grace window. */
+    fun isSuppressed(): Boolean = System.currentTimeMillis() < suppressUntilMs
 
     /** Drop stale root if the system already removed the window. */
     private fun clearIfDetached() {
@@ -80,6 +85,7 @@ object SalahLockOverlay {
                 hideInternal()
                 return@post
             }
+            if (isSuppressed()) return@post
             clearIfDetached()
             if (isShowing()) {
                 updateTimer(store)
@@ -104,6 +110,7 @@ object SalahLockOverlay {
     fun showFromContext(context: Context) {
         handler.post {
             val app = context.applicationContext
+            if (isSuppressed()) return@post
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(app)) {
                 return@post
             }
@@ -176,6 +183,9 @@ object SalahLockOverlay {
         val bg = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             alpha = 0.55f
+            isClickable = false
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             runCatching { setImageResource(R.drawable.bg_mosque_dusk) }
         }
         container.addView(
@@ -280,8 +290,15 @@ object SalahLockOverlay {
                 cornerRadius = dp(28).toFloat()
                 setStroke(dp(1), Color.parseColor("#739FE8C8"))
             }
+            // Overlay windows on many OEMs only deliver taps to focusable targets.
+            isClickable = true
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isEnabled = true
+            elevation = dp(8).toFloat()
             setOnClickListener {
-                // Does not unlock — only leaves the blocked app
+                // Grace window so enforce/poller does not re-attach while HOME runs.
+                suppressUntilMs = System.currentTimeMillis() + 2_500L
                 hideInternal()
                 onHome()
             }
@@ -296,17 +313,22 @@ object SalahLockOverlay {
             FrameLayout.LayoutParams.MATCH_PARENT
         ))
 
+        // Touchable + focusable full-screen block. Do NOT set FLAG_NOT_TOUCHABLE / FLAG_NOT_FOCUSABLE
+        // (those make visible buttons ignore taps). Avoid FLAG_LAYOUT_NO_LIMITS — on several OEMs
+        // it expands the visual bounds while the touchable region stays smaller, so bottom buttons miss hits.
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             windowType,
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             PixelFormat.TRANSLUCENT
         ).apply {
-            // Full-screen blocking surface; consume all touches.
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+            // Explicitly clear any non-touchable / non-focusable bits if present on the type default.
+            flags = flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            flags = flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES

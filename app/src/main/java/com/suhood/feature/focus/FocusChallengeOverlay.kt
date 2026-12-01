@@ -29,6 +29,7 @@ object FocusChallengeOverlay {
     @Volatile private var root: View? = null
     @Volatile private var attachedWm: WindowManager? = null
     private val handler = Handler(Looper.getMainLooper())
+    @Volatile private var suppressUntilMs: Long = 0L
 
     /**
      * True only while the overlay view is attached. Detached roots must not
@@ -42,6 +43,8 @@ object FocusChallengeOverlay {
             false
         }
     }
+
+    fun isSuppressed(): Boolean = System.currentTimeMillis() < suppressUntilMs
 
     private fun clearIfDetached() {
         val v = root ?: return
@@ -151,10 +154,12 @@ object FocusChallengeOverlay {
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                     WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
                 PixelFormat.TRANSLUCENT
-            )
+            ).apply {
+                flags = flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+                flags = flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+            }
             val wm = service.getSystemService(WindowManager::class.java) ?: return@post
             val added = runCatching {
                 wm.addView(container, params)
@@ -248,10 +253,12 @@ object FocusChallengeOverlay {
                 WindowManager.LayoutParams.MATCH_PARENT,
                 type,
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                     WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
                 android.graphics.PixelFormat.TRANSLUCENT
-            )
+            ).apply {
+                flags = flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+                flags = flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+            }
             val wm = app.getSystemService(WindowManager::class.java) ?: return@post
             val added = runCatching {
                 wm.addView(container, params)
@@ -278,6 +285,7 @@ object FocusChallengeOverlay {
     }
 
     private fun completeAndDismiss(service: AccessibilityService) {
+        suppressUntilMs = System.currentTimeMillis() + 2_000L
         FocusChallengeStore.get(service).recordChallengeCompleted()
         hide(service)
         // Allow the blocked app — short pass is active; do not HOME again
@@ -410,7 +418,15 @@ object FocusChallengeOverlay {
                 cornerRadius = dpx(density, 28).toFloat()
                 setStroke(dpx(density, 1), Color.parseColor("#669FE8C8"))
             }
-            setOnClickListener { onClick() }
+            isClickable = true
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isEnabled = true
+            elevation = dpx(density, 6).toFloat()
+            setOnClickListener {
+                suppressUntilMs = System.currentTimeMillis() + 2_000L
+                onClick()
+            }
         }
     }
 

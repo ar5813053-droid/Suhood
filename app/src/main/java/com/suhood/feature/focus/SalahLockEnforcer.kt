@@ -131,7 +131,10 @@ object SalahLockEnforcer {
         // Path B — Display-over-apps if overlay not attached yet.
         // isEnabled() can be true while the service process is dead.
         main.post {
-            if (!SalahLockOverlay.isShowing() && AppBlockHelper.canDrawOverlays(app)) {
+            if (!SalahLockOverlay.isShowing()
+                && !SalahLockOverlay.isSuppressed()
+                && AppBlockHelper.canDrawOverlays(app)
+            ) {
                 SalahLockOverlay.showFromContext(app)
             }
         }
@@ -142,7 +145,10 @@ object SalahLockEnforcer {
         // Path D — retry APPLICATION_OVERLAY shortly after; handles race where
         // Path A/B ran before the previous detached window was cleared.
         main.postDelayed({
-            if (!SalahLockOverlay.isShowing() && AppBlockHelper.canDrawOverlays(app)) {
+            if (!SalahLockOverlay.isShowing()
+                && !SalahLockOverlay.isSuppressed()
+                && AppBlockHelper.canDrawOverlays(app)
+            ) {
                 SalahLockOverlay.showFromContext(app)
             }
         }, 350L)
