@@ -104,8 +104,10 @@ object SalahLockEnforcer {
 
     /**
      * Call when a blocked package is in the foreground during an active lock.
-     * Overlay is the primary block UI. Notification is last-resort only
-     * (inside [launchLockActivity] onFailure).
+     *
+     * Interactive UI is [SalahLockActivity] (receives real touch on lock screen / MIUI).
+     * WindowManager overlays are a last-resort visual only — on Xiaomi they often paint
+     * but do not deliver taps, trapping users if used as the primary surface.
      */
     fun enforce(context: Context, blockedPkg: String, prayerName: String) {
         val app = context.applicationContext
@@ -113,45 +115,42 @@ object SalahLockEnforcer {
         val snap = SalahLockStore.get(app).reconcileNow(now)
         if (!SalahLockLogic.isActive(snap, now)) return
         if (!matchesBlocked(blockedPkg, snap.blockedPackages, app.packageName)) return
+        if (SalahLockOverlay.isSuppressed()) return
 
-        // Rate-limit only while the real overlay is actually on screen.
+        // Rate-limit while lock activity/overlay is already handling this package.
         if (blockedPkg == lastPkg && now - lastEnforceMs < 450L && SalahLockOverlay.isShowing()) return
         lastPkg = blockedPkg
         lastEnforceMs = now
 
         val prayer = prayerName.ifBlank { snap.prayerName }
 
-        // Path A — Accessibility-connected overlay (TYPE_ACCESSIBILITY_OVERLAY)
+        // Always clear any non-interactive overlay first so it cannot sit above the Activity.
+        main.post {
+            SalahLockOverlay.hideFromContext(app)
+            FocusChallengeOverlay.hideFromContext(app)
+        }
+
+        // Primary: full Activity with showWhenLocked — buttons receive real MotionEvents.
+        main.post { launchLockActivity(app, blockedPkg, prayer) }
+
+        // Accessibility: nudge user out of the blocked app (HOME) without requiring overlay taps.
         main.post {
             runCatching {
                 FocusAccessibilityService.onSalahLockActivated(app, prayer)
             }
         }
 
-        // Path B — Display-over-apps if overlay not attached yet.
-        // isEnabled() can be true while the service process is dead.
-        main.post {
-            if (!SalahLockOverlay.isShowing()
-                && !SalahLockOverlay.isSuppressed()
-                && AppBlockHelper.canDrawOverlays(app)
-            ) {
-                SalahLockOverlay.showFromContext(app)
-            }
-        }
-
-        // Path C — lock activity (best when called from a foreground service)
-        main.post { launchLockActivity(app, blockedPkg, prayer) }
-
-        // Path D — retry APPLICATION_OVERLAY shortly after; handles race where
-        // Path A/B ran before the previous detached window was cleared.
+        // Last resort only: if Activity still not up after a beat, paint overlay
+        // (still may be non-interactive on some OEMs — activity is preferred).
         main.postDelayed({
-            if (!SalahLockOverlay.isShowing()
-                && !SalahLockOverlay.isSuppressed()
-                && AppBlockHelper.canDrawOverlays(app)
-            ) {
+            if (SalahLockOverlay.isSuppressed()) return@postDelayed
+            if (SalahLockOverlay.isShowing()) return@postDelayed
+            // Prefer not to stack overlay on top of a live lock activity.
+            if (SalahLockActivity.isAlive()) return@postDelayed
+            if (AppBlockHelper.canDrawOverlays(app)) {
                 SalahLockOverlay.showFromContext(app)
             }
-        }, 350L)
+        }, 600L)
     }
 
     /** On Salah start: arm monitor and kick out if already inside a blocked app. */

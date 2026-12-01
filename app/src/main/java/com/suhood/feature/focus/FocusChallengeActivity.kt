@@ -47,10 +47,15 @@ import kotlin.random.Random
 class FocusChallengeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        instance = this
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
         }
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // Ensure no WindowManager overlay sits above this Activity swallowing taps.
+        FocusChallengeOverlay.hideFromContext(this)
+        SalahLockOverlay.hideFromContext(this)
         val pkg = intent.getStringExtra(EXTRA_PACKAGE).orEmpty()
         val remaining = FocusChallengeStore.get(this).challengesRemaining()
 
@@ -63,6 +68,7 @@ class FocusChallengeActivity : ComponentActivity() {
                     challengesLeft = remaining,
                     onCompleted = {
                         FocusChallengeStore.get(this).recordChallengeCompleted()
+                        FocusChallengeOverlay.hideFromContext(this)
                         finish()
                     },
                     onExit = { goHome() }
@@ -71,7 +77,14 @@ class FocusChallengeActivity : ComponentActivity() {
         }
     }
 
+    override fun onDestroy() {
+        if (instance === this) instance = null
+        super.onDestroy()
+    }
+
     private fun goHome() {
+        FocusChallengeOverlay.hideFromContext(this)
+        SalahLockOverlay.hideFromContext(this)
         runCatching {
             startActivity(
                 Intent(Intent.ACTION_MAIN).apply {
@@ -84,6 +97,8 @@ class FocusChallengeActivity : ComponentActivity() {
     }
 
     companion object {
+        @Volatile private var instance: FocusChallengeActivity? = null
+        fun isAlive(): Boolean = instance != null && !instance!!.isFinishing && !instance!!.isDestroyed
         const val EXTRA_PACKAGE = "package"
     }
 }

@@ -53,6 +53,7 @@ class SalahLockActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        instance = this
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
@@ -112,7 +113,15 @@ class SalahLockActivity : ComponentActivity() {
         SalahLockStore.get(this).reconcileNow()
     }
 
+    override fun onDestroy() {
+        if (instance === this) instance = null
+        super.onDestroy()
+    }
+
     private fun goHomeAndFinish() {
+        // Prevent overlay last-resort path from immediately covering the home screen.
+        SalahLockOverlay.hideFromContext(this)
+        FocusChallengeOverlay.hideFromContext(this)
         runCatching {
             startActivity(
                 Intent(Intent.ACTION_MAIN).apply {
@@ -125,6 +134,9 @@ class SalahLockActivity : ComponentActivity() {
     }
 
     companion object {
+        @Volatile private var instance: SalahLockActivity? = null
+        fun isAlive(): Boolean = instance != null && !instance!!.isFinishing && !instance!!.isDestroyed
+
         const val EXTRA_PACKAGE = "package"
         const val EXTRA_PRAYER = "prayer"
     }

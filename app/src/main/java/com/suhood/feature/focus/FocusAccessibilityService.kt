@@ -44,8 +44,23 @@ class FocusAccessibilityService : AccessibilityService() {
                         (it.startsWith("com.instagram") && fg.startsWith("com.instagram"))
                 }
             )
-            if (isBlocked && !FocusChallengeOverlay.isShowing() && !FocusChallengeOverlay.isSuppressed()) {
-                FocusChallengeOverlay.show(this@FocusAccessibilityService, fg, challenge.challengesRemaining())
+            if (isBlocked && !FocusChallengeOverlay.isSuppressed()) {
+                // Re-launch activity if needed; do not stack non-interactive overlays.
+                if (challenge.canOfferChallenge()) {
+                    runCatching {
+                        startActivity(
+                            Intent(this@FocusAccessibilityService, FocusChallengeActivity::class.java).apply {
+                                addFlags(
+                                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                                )
+                                putExtra(FocusChallengeActivity.EXTRA_PACKAGE, fg)
+                            }
+                        )
+                    }
+                }
             }
             handler.postDelayed(this, 800L)
         }
@@ -147,18 +162,11 @@ class FocusAccessibilityService : AccessibilityService() {
         handler.removeCallbacks(pollWhileFocusGate)
         handler.post(pollWhileFocusGate)
 
-        // Prayer-Pause style: overlay on top of the blocked app (reliable)
-        if (FocusChallengeOverlay.isShowing() || FocusChallengeOverlay.isSuppressed()) return
-        val remaining = challenge.challengesRemaining()
-        FocusChallengeOverlay.show(this, pkg, remaining)
-        // If TYPE_ACCESSIBILITY_OVERLAY failed, try Display-over-apps
-        if (!FocusChallengeOverlay.isShowing()
-            && !FocusChallengeOverlay.isSuppressed()
-            && AppBlockHelper.canDrawOverlays(this)
-        ) {
-            FocusChallengeOverlay.showFromContext(this, pkg, remaining)
-        }
-        // Also try activity as backup
+        // Interactive surface is Activity (Compose receives real taps). Overlay is not used
+        // as primary UI — TYPE_APPLICATION_OVERLAY often paints without delivering touches on MIUI.
+        if (FocusChallengeOverlay.isSuppressed()) return
+        FocusChallengeOverlay.hide(this)
+
         if (challenge.canOfferChallenge()) {
             runCatching {
                 startActivity(
@@ -191,53 +199,66 @@ class FocusAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() {}
 
-    /** Show overlay + mild HOME — no notification spam. */
+    /**
+     * Primary interactive surface is [SalahLockActivity] (real touch on MIUI/lock screen).
+     * WindowManager overlays are not used as the interactive UI — they paint on Xiaomi
+     * but often never deliver MotionEvents, trapping users on dead buttons.
+     */
     private fun enforceLock(pkg: String, prayer: String) {
         val now = System.currentTimeMillis()
-        if (pkg == lastPkg && now - lastActionMs < 450 && SalahLockOverlay.isShowing()) return
+        if (SalahLockOverlay.isSuppressed()) return
+        if (pkg == lastPkg && now - lastActionMs < 450 && SalahLockActivity.isAlive()) return
         lastPkg = pkg
         lastActionMs = now
+
+        // Remove any non-interactive overlay so it cannot sit above the Activity.
+        SalahLockOverlay.hide(this)
         FocusChallengeOverlay.hide(this)
-        // 1) Full-screen accessibility overlay ON TOP of the blocked app
-        SalahLockOverlay.show(this)
-        // 1b) If a11y overlay did not attach, use Display-over-apps immediately
-        handler.postDelayed({
-            if (!SalahLockOverlay.isShowing() && AppBlockHelper.canDrawOverlays(this)) {
-                SalahLockOverlay.showFromContext(this)
-            }
-        }, 80L)
-        // 2) Send user to Home so they leave the blocked app
+
+        // 1) Interactive lock Activity first
+        runCatching {
+            startActivity(
+                Intent(this, SalahLockActivity::class.java).apply {
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                            Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                            Intent.FLAG_ACTIVITY_NO_USER_ACTION
+                    )
+                    putExtra(SalahLockActivity.EXTRA_PACKAGE, pkg)
+                    putExtra(SalahLockActivity.EXTRA_PRAYER, prayer)
+                }
+            )
+        }
+
+        // 2) Leave the blocked app
         handler.postDelayed({
             runCatching { performGlobalAction(GLOBAL_ACTION_HOME) }
-        }, 120L)
-        // 3) Re-assert overlay after HOME (OEMs often drop the previous window)
+        }, 100L)
+
+        // 3) Re-assert Activity after HOME (overlay path intentionally not used)
         handler.postDelayed({
-            if (!SalahLockOverlay.isShowing()) {
-                SalahLockOverlay.show(this)
-                if (!SalahLockOverlay.isShowing() && AppBlockHelper.canDrawOverlays(this)) {
-                    SalahLockOverlay.showFromContext(this)
+            if (SalahLockOverlay.isSuppressed()) return@postDelayed
+            if (!SalahLockActivity.isAlive()) {
+                runCatching {
+                    startActivity(
+                        Intent(this, SalahLockActivity::class.java).apply {
+                            addFlags(
+                                Intent.FLAG_ACTIVITY_NEW_TASK or
+                                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                                    Intent.FLAG_ACTIVITY_NO_USER_ACTION
+                            )
+                            putExtra(SalahLockActivity.EXTRA_PACKAGE, pkg)
+                            putExtra(SalahLockActivity.EXTRA_PRAYER, prayer)
+                        }
+                    )
                 }
             }
-        }, 220L)
-        // 4) Backup activity with remaining countdown (not a notification)
-        handler.postDelayed({
-            runCatching {
-                startActivity(
-                    Intent(this, SalahLockActivity::class.java).apply {
-                        addFlags(
-                            Intent.FLAG_ACTIVITY_NEW_TASK or
-                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                                Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                                Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
-                                Intent.FLAG_ACTIVITY_NO_USER_ACTION
-                        )
-                        putExtra(SalahLockActivity.EXTRA_PACKAGE, pkg)
-                        putExtra(SalahLockActivity.EXTRA_PRAYER, prayer)
-                    }
-                )
-            }
         }, 280L)
-        // Keep polling while lock is active
+
         handler.removeCallbacks(pollWhileLocked)
         handler.postDelayed(pollWhileLocked, 400L)
     }
