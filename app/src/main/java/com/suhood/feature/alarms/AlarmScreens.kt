@@ -119,25 +119,9 @@ object AlarmScreens {
                     modifier = Modifier.weight(1f)
                 ) {
                     item {
-                        GlassCard(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                "Lock-screen & Xiaomi permissions",
-                                style = SuhoodTypography.titleSmall,
-                                color = colors.textPrimary
-                            )
-                            Text(
-                                "Allow notifications, exact alarms, Show on Lock screen, and Autostart so alarms open without unlocking.",
-                                style = SuhoodTypography.bodySmall,
-                                color = colors.textMuted
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            GlassButton(
-                                text = "Alarm permissions",
-                                onClick = onPermissions,
-                                primary = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
+                        // Compact Liquid Glass permission entry — full checklist lives
+                        // on AlarmPermissionsScreen only.
+                        CompactAlarmPermissionEntry(onOpen = onPermissions)
                     }
                     item {
                         GlassCard(modifier = Modifier.fillMaxWidth()) {
