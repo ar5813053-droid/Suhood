@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -60,7 +61,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -120,7 +121,7 @@ fun AlarmPermissionsScreen(onBack: () -> Unit) {
     }
     val grantedCount = verifiable.count { it.status == AlarmLockScreenHelper.GrantStatus.ALLOWED }
     val totalVerifiable = verifiable.size.coerceAtLeast(1)
-    val progress = grantedCount.toFloat() / totalVerifiable
+    val progress = (grantedCount.toFloat() / totalVerifiable).coerceIn(0f, 1f)
     val coreOk = cap.notificationsGranted && cap.exactAlarmGranted && cap.fullScreenIntentGranted
     val statusTitle = when {
         coreOk && !cap.isXiaomiFamily -> "All Set"
@@ -151,10 +152,11 @@ fun AlarmPermissionsScreen(onBack: () -> Unit) {
             .background(Void)
     ) {
         // Soft ambient highlights
+        // Ambient highlights use offset (negative padding throws IllegalArgumentException)
         Box(
             Modifier
                 .align(Alignment.TopEnd)
-                .padding(top = 40.dp, end = (-20).dp)
+                .offset(x = 20.dp, y = 40.dp)
                 .size(180.dp)
                 .background(
                     Brush.radialGradient(
@@ -165,7 +167,7 @@ fun AlarmPermissionsScreen(onBack: () -> Unit) {
         Box(
             Modifier
                 .align(Alignment.BottomStart)
-                .padding(bottom = 80.dp, start = (-40).dp)
+                .offset(x = (-40).dp, y = (-80).dp)
                 .size(160.dp)
                 .background(
                     Brush.radialGradient(
