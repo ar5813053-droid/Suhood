@@ -59,6 +59,11 @@ object SalahLockOverlay {
     /** True when a user-initiated dismiss is still in the grace window. */
     fun isSuppressed(): Boolean = System.currentTimeMillis() < suppressUntilMs
 
+    /** User dismissed lock UI — pause re-show so HOME can settle. */
+    fun suppressBriefly(ms: Long = 2_500L) {
+        suppressUntilMs = System.currentTimeMillis() + ms.coerceAtLeast(500L)
+    }
+
     /** Drop stale root if the system already removed the window. */
     private fun clearIfDetached() {
         val v = root ?: return

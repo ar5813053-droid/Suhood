@@ -25,44 +25,57 @@ class FocusAccessibilityService : AccessibilityService() {
             if (!challenge.isFeatureEnabled()) return
             if (challenge.hasActivePass()) {
                 FocusChallengeOverlay.hide(this@FocusAccessibilityService)
+                handler.postDelayed(this, 1_200L)
                 return
             }
-            // Don't fight Salah lock
             val now = System.currentTimeMillis()
             if (SalahLockLogic.isActive(SalahLockStore.get(applicationContext).reconcileNow(now), now)) {
+                // Salah lock owns the UX — do not launch Focus Challenge
+                handler.postDelayed(this, 1_200L)
                 return
             }
-            val fg = rootInActiveWindow?.packageName?.toString() ?: return
-            if (fg == packageName) {
-                handler.postDelayed(this, 800L)
+            if (FocusChallengeActivity.isAlive()) {
+                handler.postDelayed(this, 1_200L)
+                return
+            }
+            if (FocusChallengeOverlay.isSuppressed()) {
+                handler.postDelayed(this, 1_200L)
+                return
+            }
+            val fg = rootInActiveWindow?.packageName?.toString()
+            if (fg.isNullOrBlank()) {
+                handler.postDelayed(this, 1_200L)
+                return
+            }
+            if (BlockingPackageRules.isSafeSystemPackage(applicationContext, fg, packageName)) {
+                handler.postDelayed(this, 1_200L)
                 return
             }
             val blocked = FocusSessionController.get(applicationContext).getBlockedApps()
-            val isBlocked = blocked.isNotEmpty() && (
-                fg in blocked || blocked.any {
-                    fg.startsWith("$it.") ||
-                        (it.startsWith("com.instagram") && fg.startsWith("com.instagram"))
-                }
+            val isBlocked = BlockingPackageRules.matchesBlockedStrict(
+                fg, blocked, packageName, applicationContext
             )
-            if (isBlocked && !FocusChallengeOverlay.isSuppressed()) {
-                // Re-launch activity if needed; do not stack non-interactive overlays.
-                if (challenge.canOfferChallenge()) {
-                    runCatching {
-                        startActivity(
-                            Intent(this@FocusAccessibilityService, FocusChallengeActivity::class.java).apply {
-                                addFlags(
-                                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-                                )
-                                putExtra(FocusChallengeActivity.EXTRA_PACKAGE, fg)
-                            }
-                        )
-                    }
+            if (!isBlocked) {
+                handler.postDelayed(this, 1_200L)
+                return
+            }
+            android.util.Log.d("SuhoodBlockingDebug", "focusGate legitimate blockedFg=$fg")
+            if (challenge.canOfferChallenge()) {
+                runCatching {
+                    startActivity(
+                        Intent(this@FocusAccessibilityService, FocusChallengeActivity::class.java).apply {
+                            addFlags(
+                                Intent.FLAG_ACTIVITY_NEW_TASK or
+                                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                            )
+                            putExtra(FocusChallengeActivity.EXTRA_PACKAGE, fg)
+                        }
+                    )
                 }
             }
-            handler.postDelayed(this, 800L)
+            handler.postDelayed(this, 1_200L)
         }
     }
 
@@ -73,18 +86,33 @@ class FocusAccessibilityService : AccessibilityService() {
             val snap = store.reconcileNow(now)
             if (!SalahLockLogic.isActive(snap, now)) {
                 SalahLockOverlay.hide(this@FocusAccessibilityService)
-                // Keep heartbeat so we catch lock activation after process restart
-                handler.postDelayed(this, 1_200L)
+                handler.postDelayed(this, 1_500L)
+                return
+            }
+            // Already showing interactive lock — do not re-fire
+            if (SalahLockActivity.isAlive()) {
+                handler.postDelayed(this, 800L)
+                return
+            }
+            if (SalahLockOverlay.isSuppressed()) {
+                handler.postDelayed(this, 800L)
                 return
             }
             SalahLockMonitorService.start(applicationContext)
             val fg = rootInActiveWindow?.packageName?.toString()
-            if (fg != null &&
-                SalahLockLogic.shouldBlockPackage(snap, now, fg, packageName)
-            ) {
+            if (fg.isNullOrBlank()) {
+                handler.postDelayed(this, 800L)
+                return
+            }
+            if (BlockingPackageRules.isSafeSystemPackage(applicationContext, fg, packageName)) {
+                handler.postDelayed(this, 800L)
+                return
+            }
+            if (SalahLockLogic.shouldBlockPackage(snap, now, fg, packageName)) {
+                android.util.Log.d("SuhoodBlockingDebug", "pollWhileLocked blockedFg=$fg")
                 enforceLock(fg, snap.prayerName)
             }
-            handler.postDelayed(this, 400L)
+            handler.postDelayed(this, 800L)
         }
     }
 
@@ -119,23 +147,27 @@ class FocusAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         val type = event.eventType
+        // Prefer window-state changes for launches; content-changed is extremely noisy
         if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-            type != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
             type != AccessibilityEvent.TYPE_WINDOWS_CHANGED
         ) return
 
         val pkg = event.packageName?.toString()
             ?: rootInActiveWindow?.packageName?.toString()
             ?: return
-        if (pkg == packageName) return
+        if (pkg.isBlank()) return
+        if (BlockingPackageRules.isSafeSystemPackage(applicationContext, pkg, packageName)) return
 
         val now = System.currentTimeMillis()
         val salahSnap = SalahLockStore.get(applicationContext).reconcileNow(now)
 
         if (SalahLockLogic.isActive(salahSnap, now)) {
+            if (SalahLockActivity.isAlive()) return
+            if (SalahLockOverlay.isSuppressed()) return
             handler.removeCallbacks(pollWhileLocked)
             handler.post(pollWhileLocked)
             if (SalahLockLogic.shouldBlockPackage(salahSnap, now, pkg, packageName)) {
+                android.util.Log.d("SuhoodBlockingDebug", "a11yEvent salah blocked=$pkg")
                 enforceLock(pkg, salahSnap.prayerName)
             }
             return
@@ -143,29 +175,28 @@ class FocusAccessibilityService : AccessibilityService() {
             SalahLockOverlay.hide(this)
         }
 
-        // Focus / distracting-app gate (any time, not only active Focus session)
+        // Focus gate — only explicit blocked packages
         val blocked = FocusSessionController.get(applicationContext).getBlockedApps()
         if (blocked.isEmpty()) return
-        val isBlocked = pkg in blocked || blocked.any {
-            pkg.startsWith("$it.") || (it.startsWith("com.instagram") && pkg.startsWith("com.instagram"))
-        }
+        val isBlocked = BlockingPackageRules.matchesBlockedStrict(
+            pkg, blocked, packageName, applicationContext
+        )
         if (!isBlocked) return
-        if (pkg == lastPkg && now - lastActionMs < 700) return
+        if (FocusChallengeActivity.isAlive()) return
+        if (FocusChallengeOverlay.isSuppressed()) return
+        if (pkg == lastPkg && now - lastActionMs < 1_200L) return
         lastPkg = pkg
         lastActionMs = now
 
         val challenge = FocusChallengeStore.get(applicationContext)
         if (!challenge.isFeatureEnabled()) return
-        // Short pass after completing a mini-game
         if (challenge.hasActivePass()) return
 
         handler.removeCallbacks(pollWhileFocusGate)
         handler.post(pollWhileFocusGate)
 
-        // Interactive surface is Activity (Compose receives real taps). Overlay is not used
-        // as primary UI — TYPE_APPLICATION_OVERLAY often paints without delivering touches on MIUI.
-        if (FocusChallengeOverlay.isSuppressed()) return
         FocusChallengeOverlay.hide(this)
+        android.util.Log.d("SuhoodBlockingDebug", "a11yEvent focus blocked=$pkg")
 
         if (challenge.canOfferChallenge()) {
             runCatching {
@@ -207,15 +238,22 @@ class FocusAccessibilityService : AccessibilityService() {
     private fun enforceLock(pkg: String, prayer: String) {
         val now = System.currentTimeMillis()
         if (SalahLockOverlay.isSuppressed()) return
-        if (pkg == lastPkg && now - lastActionMs < 450 && SalahLockActivity.isAlive()) return
+        if (SalahLockActivity.isAlive()) return
+        if (pkg.isBlank() || BlockingPackageRules.isSafeSystemPackage(applicationContext, pkg, packageName)) {
+            return
+        }
+        // Re-validate lock still active and package still blocked
+        val snap = SalahLockStore.get(applicationContext).reconcileNow(now)
+        if (!SalahLockLogic.shouldBlockPackage(snap, now, pkg, packageName)) return
+        if (pkg == lastPkg && now - lastActionMs < 1_200L) return
         lastPkg = pkg
         lastActionMs = now
 
-        // Remove any non-interactive overlay so it cannot sit above the Activity.
+        android.util.Log.d("SuhoodBlockingDebug", "enforceLock launch pkg=$pkg")
+
         SalahLockOverlay.hide(this)
         FocusChallengeOverlay.hide(this)
 
-        // 1) Interactive lock Activity first
         runCatching {
             startActivity(
                 Intent(this, SalahLockActivity::class.java).apply {
@@ -232,35 +270,40 @@ class FocusAccessibilityService : AccessibilityService() {
             )
         }
 
-        // 2) Leave the blocked app
+        // Leave the blocked app once
         handler.postDelayed({
             runCatching { performGlobalAction(GLOBAL_ACTION_HOME) }
-        }, 100L)
+        }, 120L)
 
-        // 3) Re-assert Activity after HOME (overlay path intentionally not used)
+        // Re-assert ONLY if the blocked app is still the true foreground after HOME
         handler.postDelayed({
             if (SalahLockOverlay.isSuppressed()) return@postDelayed
-            if (!SalahLockActivity.isAlive()) {
-                runCatching {
-                    startActivity(
-                        Intent(this, SalahLockActivity::class.java).apply {
-                            addFlags(
-                                Intent.FLAG_ACTIVITY_NEW_TASK or
-                                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
-                                    Intent.FLAG_ACTIVITY_NO_USER_ACTION
-                            )
-                            putExtra(SalahLockActivity.EXTRA_PACKAGE, pkg)
-                            putExtra(SalahLockActivity.EXTRA_PRAYER, prayer)
-                        }
-                    )
-                }
+            if (SalahLockActivity.isAlive()) return@postDelayed
+            val fg = rootInActiveWindow?.packageName?.toString()
+            if (fg.isNullOrBlank()) return@postDelayed
+            if (BlockingPackageRules.isSafeSystemPackage(applicationContext, fg, packageName)) return@postDelayed
+            val s2 = SalahLockStore.get(applicationContext).reconcileNow(System.currentTimeMillis())
+            if (!SalahLockLogic.shouldBlockPackage(s2, System.currentTimeMillis(), fg, packageName)) return@postDelayed
+            android.util.Log.d("SuhoodBlockingDebug", "enforceLock re-assert fg still blocked=$fg")
+            runCatching {
+                startActivity(
+                    Intent(this, SalahLockActivity::class.java).apply {
+                        addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                                Intent.FLAG_ACTIVITY_NO_USER_ACTION
+                        )
+                        putExtra(SalahLockActivity.EXTRA_PACKAGE, fg)
+                        putExtra(SalahLockActivity.EXTRA_PRAYER, prayer)
+                    }
+                )
             }
-        }, 280L)
+        }, 500L)
 
         handler.removeCallbacks(pollWhileLocked)
-        handler.postDelayed(pollWhileLocked, 400L)
+        handler.postDelayed(pollWhileLocked, 800L)
     }
 
     companion object {
@@ -294,28 +337,48 @@ class FocusAccessibilityService : AccessibilityService() {
             )
         }
 
+        /**
+         * Arm monitoring when Salah lock becomes active.
+         * Does NOT show UI unless the current foreground package is explicitly blocked.
+         */
         fun onSalahLockActivated(context: android.content.Context, prayer: String) {
             val svc = instanceRef?.get()
             val now = System.currentTimeMillis()
             val snap = SalahLockStore.get(context).reconcileNow(now)
             if (!SalahLockLogic.isActive(snap, now)) return
-            // Always start monitor FGS for live countdown + Usage-based detection
             SalahLockMonitorService.start(context.applicationContext)
             if (svc == null) {
-                // Service listed in Settings but process not connected — use SYSTEM_ALERT overlay
-                if (AppBlockHelper.canDrawOverlays(context.applicationContext)) {
-                    SalahLockOverlay.showFromContext(context.applicationContext)
+                // No a11y process — only enforce if UsageStats says a blocked app is FG
+                val blockedFg = AppBlockHelper.isBlockedAppForeground(
+                    context.applicationContext, snap.blockedPackages
+                )
+                if (blockedFg != null) {
+                    SalahLockEnforcer.enforce(
+                        context.applicationContext,
+                        blockedFg,
+                        prayer.ifBlank { snap.prayerName }
+                    )
                 }
                 return
             }
             svc.handler.removeCallbacks(svc.pollWhileLocked)
             svc.handler.post(svc.pollWhileLocked)
             val fg = svc.rootInActiveWindow?.packageName?.toString()
-            if (fg != null && SalahLockLogic.shouldBlockPackage(snap, now, fg, context.packageName)) {
+            if (fg != null &&
+                !BlockingPackageRules.isSafeSystemPackage(context, fg, context.packageName) &&
+                SalahLockLogic.shouldBlockPackage(snap, now, fg, context.packageName)
+            ) {
+                android.util.Log.d("SuhoodBlockingDebug", "onSalahLockActivated blockedFg=$fg")
                 svc.enforceLock(fg, prayer.ifBlank { snap.prayerName })
-            } else if (!SalahLockOverlay.isShowing() && AppBlockHelper.canDrawOverlays(context.applicationContext)) {
-                // Keep block UI visible even if FG package could not be resolved yet
-                SalahLockOverlay.show(svc)
+            }
+            // Intentionally no UI when FG is launcher / unknown / unblocked
+        }
+
+        /** HOME only — never show lock UI without a verified blocked package. */
+        fun requestHomeFromBlocked(context: android.content.Context) {
+            val svc = instanceRef?.get() ?: return
+            svc.handler.post {
+                runCatching { svc.performGlobalAction(GLOBAL_ACTION_HOME) }
             }
         }
     }

@@ -65,11 +65,12 @@ object SalahLockLogic {
         packageName: String,
         suhoodPackage: String
     ): Boolean {
-        if (packageName == suhoodPackage) return false
-        if (packageName.startsWith("com.android.") || packageName == "android") return false
+        if (packageName.isBlank()) return false
+        if (BlockingPackageRules.isAllowlisted(packageName, suhoodPackage)) return false
         if (!isActive(snap, nowWallMs)) return false
-        if (packageName in snap.blockedPackages) return true
-        return SalahLockEnforcer.matchesBlocked(packageName, snap.blockedPackages, suhoodPackage)
+        return BlockingPackageRules.matchesBlockedStrict(
+            packageName, snap.blockedPackages, suhoodPackage, context = null
+        )
     }
 }
 

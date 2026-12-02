@@ -46,6 +46,10 @@ object FocusChallengeOverlay {
 
     fun isSuppressed(): Boolean = System.currentTimeMillis() < suppressUntilMs
 
+    fun suppressBriefly(ms: Long = 2_000L) {
+        suppressUntilMs = System.currentTimeMillis() + ms.coerceAtLeast(500L)
+    }
+
     private fun clearIfDetached() {
         val v = root ?: return
         val attached = try {

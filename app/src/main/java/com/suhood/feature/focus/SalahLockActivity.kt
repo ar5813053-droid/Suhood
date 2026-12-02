@@ -119,9 +119,11 @@ class SalahLockActivity : ComponentActivity() {
     }
 
     private fun goHomeAndFinish() {
-        // Prevent overlay last-resort path from immediately covering the home screen.
+        // User-initiated dismiss: suppress re-launch long enough for HOME to become FG.
+        SalahLockOverlay.suppressBriefly(3_000L)
         SalahLockOverlay.hideFromContext(this)
         FocusChallengeOverlay.hideFromContext(this)
+        android.util.Log.d("SuhoodBlockingDebug", "SalahLockActivity user dismiss")
         runCatching {
             startActivity(
                 Intent(Intent.ACTION_MAIN).apply {

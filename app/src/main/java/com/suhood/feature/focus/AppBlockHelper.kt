@@ -109,7 +109,11 @@ object AppBlockHelper {
     fun isBlockedAppForeground(context: Context, blockedPackages: Set<String>): String? {
         if (blockedPackages.isEmpty()) return null
         val fg = foregroundPackage(context) ?: return null
-        if (SalahLockEnforcer.matchesBlocked(fg, blockedPackages, context.packageName)) return fg
+        if (fg.isBlank()) return null
+        if (BlockingPackageRules.isSafeSystemPackage(context, fg, context.packageName)) return null
+        if (BlockingPackageRules.matchesBlockedStrict(fg, blockedPackages, context.packageName, context)) {
+            return fg
+        }
         return null
     }
 }

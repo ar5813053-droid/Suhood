@@ -27,21 +27,11 @@ object SalahLockEnforcer {
     @Volatile private var lastPkg = ""
 
     fun matchesBlocked(pkg: String, blocked: Set<String>, selfPkg: String): Boolean {
-        if (pkg.isBlank() || pkg == selfPkg) return false
-        if (pkg in blocked) return true
-        return blocked.any { b ->
-            b.isNotBlank() && (
-                pkg == b ||
-                    pkg.startsWith("$b.") ||
-                    b.startsWith("$pkg.") ||
-                    (b.contains("instagram") && pkg.contains("instagram")) ||
-                    (b.contains("tiktok") && (pkg.contains("tiktok") || pkg.contains("musically"))) ||
-                    (b.contains("youtube") && pkg.contains("youtube")) ||
-                    (b.contains("facebook") && pkg.contains("facebook")) ||
-                    (b.contains("snapchat") && pkg.contains("snapchat")) ||
-                    (b.contains("whatsapp") && pkg.contains("whatsapp"))
-                )
-        }
+        return BlockingPackageRules.matchesBlockedStrict(pkg, blocked, selfPkg, context = null)
+    }
+
+    fun matchesBlocked(context: Context, pkg: String, blocked: Set<String>): Boolean {
+        return BlockingPackageRules.matchesBlockedStrict(pkg, blocked, context.packageName, context)
     }
 
     fun launchLockActivity(context: Context, blockedPkg: String, prayerName: String) {
@@ -114,43 +104,52 @@ object SalahLockEnforcer {
         val now = System.currentTimeMillis()
         val snap = SalahLockStore.get(app).reconcileNow(now)
         if (!SalahLockLogic.isActive(snap, now)) return
-        if (!matchesBlocked(blockedPkg, snap.blockedPackages, app.packageName)) return
+        // Never enforce on blank / allowlisted / non-blocked packages
+        if (blockedPkg.isBlank()) return
+        if (BlockingPackageRules.isSafeSystemPackage(app, blockedPkg, app.packageName)) return
+        if (!matchesBlocked(app, blockedPkg, snap.blockedPackages)) return
         if (SalahLockOverlay.isSuppressed()) return
 
-        // Rate-limit while lock activity/overlay is already handling this package.
-        if (blockedPkg == lastPkg && now - lastEnforceMs < 450L && SalahLockOverlay.isShowing()) return
+        // Rate-limit: activity already showing OR recent enforce for same package
+        if (SalahLockActivity.isAlive()) return
+        if (blockedPkg == lastPkg && now - lastEnforceMs < 1_200L) return
         lastPkg = blockedPkg
         lastEnforceMs = now
 
+        android.util.Log.d(
+            "SuhoodBlockingDebug",
+            "enforce legitimate blockedFg=$blockedPkg prayer=${prayerName.ifBlank { snap.prayerName }}"
+        )
+
         val prayer = prayerName.ifBlank { snap.prayerName }
 
-        // Always clear any non-interactive overlay first so it cannot sit above the Activity.
         main.post {
             SalahLockOverlay.hideFromContext(app)
             FocusChallengeOverlay.hideFromContext(app)
         }
 
-        // Primary: full Activity with showWhenLocked — buttons receive real MotionEvents.
+        // Primary interactive surface
         main.post { launchLockActivity(app, blockedPkg, prayer) }
 
-        // Accessibility: nudge user out of the blocked app (HOME) without requiring overlay taps.
+        // Nudge out of blocked app (does NOT show UI when FG is not blocked)
         main.post {
             runCatching {
-                FocusAccessibilityService.onSalahLockActivated(app, prayer)
+                FocusAccessibilityService.requestHomeFromBlocked(app)
             }
         }
 
-        // Last resort only: if Activity still not up after a beat, paint overlay
-        // (still may be non-interactive on some OEMs — activity is preferred).
+        // Do NOT paint overlay just because activity is slow — that caused false traps on home.
+        // Overlay only if FG is still the same blocked package after a delay and activity missing.
         main.postDelayed({
             if (SalahLockOverlay.isSuppressed()) return@postDelayed
-            if (SalahLockOverlay.isShowing()) return@postDelayed
-            // Prefer not to stack overlay on top of a live lock activity.
             if (SalahLockActivity.isAlive()) return@postDelayed
+            val still = AppBlockHelper.isBlockedAppForeground(app, snap.blockedPackages)
+            if (still == null) return@postDelayed
+            if (BlockingPackageRules.isSafeSystemPackage(app, still, app.packageName)) return@postDelayed
             if (AppBlockHelper.canDrawOverlays(app)) {
                 SalahLockOverlay.showFromContext(app)
             }
-        }, 600L)
+        }, 800L)
     }
 
     /** On Salah start: arm monitor and kick out if already inside a blocked app. */

@@ -68,6 +68,7 @@ class FocusChallengeActivity : ComponentActivity() {
                     challengesLeft = remaining,
                     onCompleted = {
                         FocusChallengeStore.get(this).recordChallengeCompleted()
+                        FocusChallengeOverlay.suppressBriefly(2_500L)
                         FocusChallengeOverlay.hideFromContext(this)
                         finish()
                     },
@@ -83,6 +84,7 @@ class FocusChallengeActivity : ComponentActivity() {
     }
 
     private fun goHome() {
+        FocusChallengeOverlay.suppressBriefly(2_500L)
         FocusChallengeOverlay.hideFromContext(this)
         SalahLockOverlay.hideFromContext(this)
         runCatching {
