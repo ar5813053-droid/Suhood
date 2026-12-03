@@ -237,23 +237,22 @@ class FocusAccessibilityService : AccessibilityService() {
      */
     private fun enforceLock(pkg: String, prayer: String) {
         val now = System.currentTimeMillis()
-        if (SalahLockOverlay.isSuppressed()) return
         if (SalahLockActivity.isAlive()) return
         if (pkg.isBlank() || BlockingPackageRules.isSafeSystemPackage(applicationContext, pkg, packageName)) {
             return
         }
-        // Re-validate lock still active and package still blocked
         val snap = SalahLockStore.get(applicationContext).reconcileNow(now)
         if (!SalahLockLogic.shouldBlockPackage(snap, now, pkg, packageName)) return
-        if (pkg == lastPkg && now - lastActionMs < 1_200L) return
+        if (pkg == lastPkg && now - lastActionMs < 900L) return
         lastPkg = pkg
         lastActionMs = now
 
-        android.util.Log.d("SuhoodBlockingDebug", "enforceLock launch pkg=$pkg")
+        android.util.Log.d("SuhoodBlockingDebug", "a11y enforceLock pkg=$pkg")
 
-        SalahLockOverlay.hide(this)
+        // Clear non-interactive surfaces first
         FocusChallengeOverlay.hide(this)
 
+        // 1) Launch interactive lock Activity immediately
         runCatching {
             startActivity(
                 Intent(this, SalahLockActivity::class.java).apply {
@@ -270,40 +269,86 @@ class FocusAccessibilityService : AccessibilityService() {
             )
         }
 
-        // Leave the blocked app once
+        // 2) HOME after short delay so Activity can attach
         handler.postDelayed({
             runCatching { performGlobalAction(GLOBAL_ACTION_HOME) }
-        }, 120L)
+        }, 200L)
 
-        // Re-assert ONLY if the blocked app is still the true foreground after HOME
+        // 3) Re-assert Activity if still not up and FG still blocked
         handler.postDelayed({
-            if (SalahLockOverlay.isSuppressed()) return@postDelayed
             if (SalahLockActivity.isAlive()) return@postDelayed
             val fg = rootInActiveWindow?.packageName?.toString()
-            if (fg.isNullOrBlank()) return@postDelayed
-            if (BlockingPackageRules.isSafeSystemPackage(applicationContext, fg, packageName)) return@postDelayed
-            val s2 = SalahLockStore.get(applicationContext).reconcileNow(System.currentTimeMillis())
-            if (!SalahLockLogic.shouldBlockPackage(s2, System.currentTimeMillis(), fg, packageName)) return@postDelayed
-            android.util.Log.d("SuhoodBlockingDebug", "enforceLock re-assert fg still blocked=$fg")
-            runCatching {
-                startActivity(
-                    Intent(this, SalahLockActivity::class.java).apply {
-                        addFlags(
-                            Intent.FLAG_ACTIVITY_NEW_TASK or
-                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                                Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                                Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
-                                Intent.FLAG_ACTIVITY_NO_USER_ACTION
+            if (fg.isNullOrBlank()) {
+                // Still try activity — user may be mid-transition
+                runCatching {
+                    startActivity(
+                        Intent(this, SalahLockActivity::class.java).apply {
+                            addFlags(
+                                Intent.FLAG_ACTIVITY_NEW_TASK or
+                                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                            )
+                            putExtra(SalahLockActivity.EXTRA_PACKAGE, pkg)
+                            putExtra(SalahLockActivity.EXTRA_PRAYER, prayer)
+                        }
+                    )
+                }
+                return@postDelayed
+            }
+            if (BlockingPackageRules.isSafeSystemPackage(applicationContext, fg, packageName)) {
+                // On launcher — still show lock UI during active Salah so user sees countdown
+                if (SalahLockLogic.isActive(
+                        SalahLockStore.get(applicationContext).reconcileNow(System.currentTimeMillis()),
+                        System.currentTimeMillis()
+                    )
+                ) {
+                    runCatching {
+                        startActivity(
+                            Intent(this, SalahLockActivity::class.java).apply {
+                                addFlags(
+                                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                                )
+                                putExtra(SalahLockActivity.EXTRA_PACKAGE, pkg)
+                                putExtra(SalahLockActivity.EXTRA_PRAYER, prayer)
+                            }
                         )
-                        putExtra(SalahLockActivity.EXTRA_PACKAGE, fg)
-                        putExtra(SalahLockActivity.EXTRA_PRAYER, prayer)
                     }
-                )
+                }
+                return@postDelayed
+            }
+            val s2 = SalahLockStore.get(applicationContext).reconcileNow(System.currentTimeMillis())
+            if (SalahLockLogic.shouldBlockPackage(s2, System.currentTimeMillis(), fg, packageName) ||
+                SalahLockLogic.isActive(s2, System.currentTimeMillis())
+            ) {
+                runCatching {
+                    startActivity(
+                        Intent(this, SalahLockActivity::class.java).apply {
+                            addFlags(
+                                Intent.FLAG_ACTIVITY_NEW_TASK or
+                                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                            )
+                            putExtra(SalahLockActivity.EXTRA_PACKAGE, fg)
+                            putExtra(SalahLockActivity.EXTRA_PRAYER, prayer)
+                        }
+                    )
+                }
+                // Overlay if activity still fails
+                handler.postDelayed({
+                    if (!SalahLockActivity.isAlive() && !SalahLockOverlay.isSuppressed()) {
+                        SalahLockOverlay.show(this@FocusAccessibilityService)
+                    }
+                }, 400L)
             }
         }, 500L)
 
         handler.removeCallbacks(pollWhileLocked)
-        handler.postDelayed(pollWhileLocked, 800L)
+        handler.postDelayed(pollWhileLocked, 700L)
     }
 
     companion object {

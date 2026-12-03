@@ -104,52 +104,65 @@ object SalahLockEnforcer {
         val now = System.currentTimeMillis()
         val snap = SalahLockStore.get(app).reconcileNow(now)
         if (!SalahLockLogic.isActive(snap, now)) return
-        // Never enforce on blank / allowlisted / non-blocked packages
         if (blockedPkg.isBlank()) return
         if (BlockingPackageRules.isSafeSystemPackage(app, blockedPkg, app.packageName)) return
         if (!matchesBlocked(app, blockedPkg, snap.blockedPackages)) return
-        if (SalahLockOverlay.isSuppressed()) return
+        // Allow re-show after short suppress only if user opened a blocked app again
+        if (SalahLockOverlay.isSuppressed() && SalahLockActivity.isAlive()) return
 
-        // Rate-limit: activity already showing OR recent enforce for same package
         if (SalahLockActivity.isAlive()) return
-        if (blockedPkg == lastPkg && now - lastEnforceMs < 1_200L) return
+        if (blockedPkg == lastPkg && now - lastEnforceMs < 900L) return
         lastPkg = blockedPkg
         lastEnforceMs = now
 
         android.util.Log.d(
             "SuhoodBlockingDebug",
-            "enforce legitimate blockedFg=$blockedPkg prayer=${prayerName.ifBlank { snap.prayerName }}"
+            "enforce blockedFg=$blockedPkg packages=${snap.blockedPackages.size}"
         )
 
         val prayer = prayerName.ifBlank { snap.prayerName }
 
-        main.post {
-            SalahLockOverlay.hideFromContext(app)
-            FocusChallengeOverlay.hideFromContext(app)
-        }
-
-        // Primary interactive surface
+        // 1) Interactive Activity (primary)
         main.post { launchLockActivity(app, blockedPkg, prayer) }
 
-        // Nudge out of blocked app (does NOT show UI when FG is not blocked)
-        main.post {
-            runCatching {
-                FocusAccessibilityService.requestHomeFromBlocked(app)
-            }
-        }
+        // 2) Full-screen intent notification as reliable fallback on OEM background limits
+        main.post { postFullScreenLock(app, blockedPkg, prayer) }
 
-        // Do NOT paint overlay just because activity is slow — that caused false traps on home.
-        // Overlay only if FG is still the same blocked package after a delay and activity missing.
+        // 3) Leave blocked app after activity has a chance to start
         main.postDelayed({
-            if (SalahLockOverlay.isSuppressed()) return@postDelayed
+            runCatching { FocusAccessibilityService.requestHomeFromBlocked(app) }
+        }, 250L)
+
+        // 4) Re-assert Activity after HOME
+        main.postDelayed({
             if (SalahLockActivity.isAlive()) return@postDelayed
+            val stillActive = SalahLockLogic.isActive(
+                SalahLockStore.get(app).reconcileNow(System.currentTimeMillis()),
+                System.currentTimeMillis()
+            )
+            if (!stillActive) return@postDelayed
+            launchLockActivity(app, blockedPkg, prayer)
+        }, 550L)
+
+        // 5) Overlay last resort when Activity still missing and FG still blocked
+        main.postDelayed({
+            if (SalahLockActivity.isAlive()) return@postDelayed
+            if (SalahLockOverlay.isSuppressed()) return@postDelayed
             val still = AppBlockHelper.isBlockedAppForeground(app, snap.blockedPackages)
-            if (still == null) return@postDelayed
+                ?: return@postDelayed
             if (BlockingPackageRules.isSafeSystemPackage(app, still, app.packageName)) return@postDelayed
+            android.util.Log.d("SuhoodBlockingDebug", "enforce overlay fallback still=$still")
             if (AppBlockHelper.canDrawOverlays(app)) {
                 SalahLockOverlay.showFromContext(app)
             }
-        }, 800L)
+            // Accessibility overlay path
+            // Accessibility-attached overlay is preferred when service is connected
+            runCatching {
+                val svcPkg = FocusAccessibilityService.currentForegroundPackage()
+                // showFromContext uses TYPE_APPLICATION_OVERLAY; a11y path via onSalahLockActivated
+                FocusAccessibilityService.onSalahLockActivated(app, prayer)
+            }
+        }, 900L)
     }
 
     /** On Salah start: arm monitor and kick out if already inside a blocked app. */

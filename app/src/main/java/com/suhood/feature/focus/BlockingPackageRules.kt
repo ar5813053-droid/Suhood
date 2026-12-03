@@ -5,11 +5,14 @@ import android.content.Intent
 import android.content.pm.PackageManager
 
 /**
- * Strict rules for when Salah / Focus may treat a package as a block target.
- * False positives on launcher / SystemUI / Suhood itself must never happen.
+ * Rules for when Salah / Focus may treat a package as a block target.
+ *
+ * CRITICAL: never blanket-allow "com.android.*" — that incorrectly exempts
+ * user apps such as Chrome (com.android.chrome).
  */
 object BlockingPackageRules {
 
+    /** Explicit system / OEM packages that must never be blocked. */
     private val ALWAYS_ALLOW = setOf(
         "android",
         "com.android.systemui",
@@ -39,9 +42,10 @@ object BlockingPackageRules {
         "com.bbk.launcher2",
         "com.vivo.launcher",
         "com.transsion.launcher",
-        "com.android.vending", // Play Store
+        "com.android.vending",
         "com.google.android.gms",
         "com.google.android.gsf",
+        "com.google.android.gsf.login",
         "com.android.phone",
         "com.android.server.telecom",
         "com.android.dialer",
@@ -55,31 +59,41 @@ object BlockingPackageRules {
         "com.android.keychain",
         "com.android.providers.settings",
         "com.android.providers.media",
-        "com.android.providers.downloads"
+        "com.android.providers.downloads",
+        "com.android.providers.contacts",
+        "com.android.providers.calendar",
+        "com.android.systemui.plugins",
+        "com.android.intentresolver",
+        "com.android.intentresolverlegacy",
+        "com.miui.securitycenter",
+        "com.miui.permcenter",
+        "com.xiaomi.misettings",
+        "com.samsung.android.app.cocktailbarservice",
+        "com.samsung.android.honeyboard"
+    )
+
+    /** Safe system prefixes only — NOT "com.android." (would exempt Chrome). */
+    private val SAFE_PREFIXES = listOf(
+        "com.android.systemui",
+        "com.android.providers.",
+        "com.android.server.",
+        "com.android.internal.",
+        "com.google.android.permission",
+        "com.google.android.packageinstaller",
+        "com.miui.home",
+        "com.miui.securitycenter",
+        "com.xiaomi.misettings",
+        "android."
     )
 
     fun isAllowlisted(packageName: String, suhoodPackage: String): Boolean {
         if (packageName.isBlank()) return true
         if (packageName == suhoodPackage) return true
         if (packageName in ALWAYS_ALLOW) return true
-        // Common system / OEM prefixes that must never be blocked
-        val prefixes = listOf(
-            "com.android.",
-            "android.",
-            "com.google.android.permission",
-            "com.miui.securitycenter",
-            "com.miui.home",
-            "com.xiaomi.misettings",
-            "com.samsung.android.app.cocktailbarservice",
-            "com.samsung.android.honeyboard"
-        )
-        if (prefixes.any { packageName.startsWith(it) }) return true
+        if (SAFE_PREFIXES.any { packageName.startsWith(it) }) return true
         return false
     }
 
-    /**
-     * Resolve default launcher package(s) and treat them as allowlisted.
-     */
     fun isDefaultLauncher(context: Context, packageName: String): Boolean {
         return try {
             val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
@@ -96,8 +110,9 @@ object BlockingPackageRules {
     }
 
     /**
-     * Strict blocked match: exact package, or known social app family variants only.
-     * Never match on inverted startsWith (blocked.startsWith(pkg)) which caused over-matching.
+     * Match foreground package against the user-selected blocked set.
+     * Exact match first, then child packages, then known app-family aliases
+     * (Chrome, YouTube, Instagram, …) so OEM package variants still block.
      */
     fun matchesBlockedStrict(
         packageName: String,
@@ -109,32 +124,41 @@ object BlockingPackageRules {
         if (isAllowlisted(packageName, suhoodPackage)) return false
         if (context != null && isDefaultLauncher(context, packageName)) return false
         if (blocked.isEmpty()) return false
+
+        // Exact package match
         if (packageName in blocked) return true
 
-        // Controlled variants only when user selected a known base app
+        // Child of selected base, or selected is child of fg base
         for (b in blocked) {
             if (b.isBlank()) continue
-            // Child package of an explicitly blocked base (com.foo blocks com.foo.bar)
             if (packageName.startsWith("$b.")) return true
-            // Same for the reverse only when lengths make sense (blocked is longer variant)
-            if (b.startsWith("$packageName.") && b.count { it == '.' } >= packageName.count { it == '.' }) {
-                // e.g. blocked=com.instagram.android, fg=com.instagram — allow match
+            if (b.startsWith("$packageName.") &&
+                b.count { it == '.' } >= packageName.count { it == '.' }
+            ) {
                 return true
             }
         }
 
-        // Family aliases only when the blocked set already contains a member of that family
-        fun family(blockedNeedle: String, vararg pkgNeedles: String): Boolean {
-            val hasBlocked = blocked.any { it.contains(blockedNeedle, ignoreCase = true) }
-            if (!hasBlocked) return false
-            return pkgNeedles.any { packageName.contains(it, ignoreCase = true) }
-        }
-        if (family("instagram", "instagram")) return true
-        if (family("tiktok", "tiktok", "musically")) return true
-        if (family("youtube", "youtube")) return true
-        if (family("facebook", "facebook", "fb.")) return true
-        if (family("snapchat", "snapchat")) return true
-        if (family("whatsapp", "whatsapp")) return true
+        // Known app families — if user selected any member, block common variants
+        fun familySelected(vararg needles: String): Boolean =
+            blocked.any { b -> needles.any { n -> b.contains(n, ignoreCase = true) } }
+
+        fun fgMatches(vararg needles: String): Boolean =
+            needles.any { packageName.contains(it, ignoreCase = true) }
+
+        if (familySelected("instagram") && fgMatches("instagram")) return true
+        if (familySelected("tiktok", "musically") && fgMatches("tiktok", "musically")) return true
+        if (familySelected("youtube") && fgMatches("youtube")) return true
+        if (familySelected("chrome") && fgMatches("chrome")) return true
+        if (familySelected("facebook", "fb.messenger") && fgMatches("facebook", "messenger")) return true
+        if (familySelected("snapchat") && fgMatches("snapchat")) return true
+        if (familySelected("whatsapp") && fgMatches("whatsapp")) return true
+        if (familySelected("twitter", "tweet") && fgMatches("twitter", "tweet")) return true
+        if (familySelected("reddit") && fgMatches("reddit")) return true
+        if (familySelected("netflix") && fgMatches("netflix")) return true
+        if (familySelected("spotify") && fgMatches("spotify")) return true
+        if (familySelected("telegram") && fgMatches("telegram")) return true
+        if (familySelected("discord") && fgMatches("discord")) return true
 
         return false
     }
